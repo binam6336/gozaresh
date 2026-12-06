@@ -1,0 +1,137 @@
+<?php
+declare(strict_types=1);
+
+namespace Tapin;
+
+final class OrderRules
+{
+    public const POD = 33000;
+    public const UNUSED_FEE = 38500;
+    private const METHODS = ['آنلاین', 'پس کرایه', 'ارسال رایگان', 'پرداخت در محل'];
+    private const STATUSES = [
+        'استفاده نشده', 'برگشتی', 'پیش برگشتی', 'تسویه مدیر مالی', 'تحت بررسی', 'حذف شده',
+        'آماده به پرینت', 'آماده به ارسال', 'تحویل شده', 'ارسال شده', 'توزیع شده',
+    ];
+
+    public function evaluate(array $order): array
+    {
+        $method = str_replace('-', ' ', Values::label($order['I']));
+        $status = str_replace('-', ' ', Values::label($order['X']));
+        $status = match ($status) {
+            'برگشت خورده' => 'برگشتی',
+            'پیش عودتی' => 'پیش برگشتی',
+            default => $status,
+        };
+        $warnings = [];
+        $errors = [];
+        $events = [];
+        $metrics = [];
+        if ($status === 'عودتی') {
+            return compact('metrics', 'warnings', 'errors', 'events') + [
+                'credit'=>0, 'debit'=>0, 'net'=>0, 'note'=>'عودتی؛ اثر مالی صفر و خارج از جمع مبالغ',
+            ];
+        }
+        $unused = $status === 'استفاده نشده';
+        $returned = in_array($status, ['برگشتی', 'پیش برگشتی'], true);
+        $settled = $status === 'تسویه مدیر مالی';
+        foreach (['R', 'S', 'T', 'U', 'V', 'W'] as $column) {
+            try {
+                $metrics[$column] = Values::money($order[$column]);
+            } catch (\InvalidArgumentException $exception) {
+                $message = "ستون {$column}، " . $exception->getMessage();
+                if ($unused || ($returned && $column !== 'T')) {
+                    $warnings[] = $message;
+                } else {
+                    $errors[] = $message;
+                }
+            }
+        }
+
+        if (!in_array($method, self::METHODS, true)) {
+            $message = 'روش پرداخت ناشناخته: ' . $method;
+            if ($unused || $returned) {
+                $warnings[] = $message;
+            } else {
+                $errors[] = $message;
+            }
+        }
+        if (!in_array($status, self::STATUSES, true)) {
+            $errors[] = 'وضعیت ناشناخته: ' . $status;
+        }
+
+        if (isset($metrics['T'])) {
+            $metrics['deducted'] = abs($metrics['T']);
+            if ($metrics['T'] > 0) {
+                $warnings[] = 'ستون T مثبت است و قدر مطلق آن در فرمول اعمال شد.';
+            }
+        }
+        if (isset($metrics['deducted'], $metrics['S'])) {
+            $metrics['tapin'] = $metrics['deducted'] - $metrics['S'] - self::POD;
+        }
+        if (isset($metrics['R'], $metrics['tapin'])) {
+            $metrics['goods'] = $metrics['R'] - $metrics['tapin'];
+        }
+        if (isset($metrics['V'], $metrics['goods'])) {
+            $metrics['packaging'] = $metrics['V'] - $metrics['deducted'] - $metrics['R'] - $metrics['tapin'];
+        }
+        foreach (['tapin'=>'کارمزد تاپین', 'goods'=>'مبلغ کالا', 'packaging'=>'هزینه بسته‌بندی'] as $key => $label) {
+            if (($metrics[$key] ?? 0) < 0) {
+                $warnings[] = "مقدار محاسبه‌شدهٔ {$label} منفی است.";
+            }
+        }
+        foreach (['R', 'S', 'U', 'V', 'W'] as $column) {
+            if (($metrics[$column] ?? 0) < 0) {
+                $warnings[] = "مبلغ ستون {$column} منفی است.";
+            }
+        }
+
+        if ($errors === []) {
+            if ($unused) {
+                $events[] = self::event('unused', -1, self::UNUSED_FEE, 'کسر ثابت وضعیت استفاده نشده');
+            } elseif ($returned) {
+                $events[] = self::event('deduction', -1, $metrics['deducted'], 'کسر هزینهٔ برگشتی یا پیش‌برگشتی');
+            } else {
+                $cod = $method === 'پرداخت در محل';
+                $free = $method === 'ارسال رایگان';
+                $zeroPrepayment = $cod && $metrics['W'] === 0;
+                if ($method === 'آنلاین' || $free || $zeroPrepayment) {
+                    $events[] = self::event('deduction', -1, $metrics['deducted'], $settled && $zeroPrepayment
+                        ? 'کسر اولیهٔ هزینهٔ پرداخت در محل با پیش‌پرداخت صفر'
+                        : 'کسر هزینه مطابق روش پرداخت');
+                }
+                if ($settled && $zeroPrepayment) {
+                    $events[] = self::event('refund', 1, $metrics['deducted'], 'برگشت کسر اولیه هنگام تسویه');
+                }
+                if ($settled && ($cod || $free)) {
+                    $goods = $metrics['goods'] - ($cod ? $metrics['U'] : 0);
+                    $events[] = self::event('goods', 1, $goods, $cod
+                        ? 'تسویهٔ کالا پس از کسر کارمزد و تخفیف'
+                        : 'تسویهٔ کالا پس از کسر کارمزد');
+                    if ($goods < 0) {
+                        $warnings[] = 'مبلغ تسویهٔ کالا منفی است و با همان علامت منظور شد.';
+                    }
+                }
+                if ($settled && $method !== 'آنلاین') {
+                    $events[] = self::event('packaging', 1, $metrics['packaging'], 'تسویهٔ بسته‌بندی در روش غیرآنلاین');
+                }
+            }
+        }
+
+        $credit = $debit = 0;
+        foreach ($events as &$event) {
+            $event += array_intersect_key($order, array_flip(['row', 'barcode', 'date', 'method', 'status']));
+            if ($event['direction'] === 1) {
+                $credit += $event['amount'];
+            } else {
+                $debit += $event['amount'];
+            }
+        }
+        unset($event);
+        return compact('metrics', 'warnings', 'errors', 'events', 'credit', 'debit') + ['net' => $credit - $debit];
+    }
+
+    private static function event(string $type, int $direction, int $amount, string $reason): array
+    {
+        return compact('type', 'direction', 'amount', 'reason');
+    }
+}
