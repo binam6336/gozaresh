@@ -12,17 +12,23 @@ final class ReportRows
     private array $choices = ['method'=>[], 'status'=>[]];
     private function __construct(private $output, public readonly string $token) {}
 
-    public static function create(): self
+    public static function cleanup(): void
     {
         foreach (new \FilesystemIterator(sys_get_temp_dir()) as $entry) {
             if (!$entry->isLink() && $entry->isDir()
                 && preg_match('/\A' . self::PREFIX . '[0-9a-f]{48}\z/', $entry->getFilename())
                 && $entry->getMTime() < time() - self::LIFETIME) {
-                @unlink($entry->getPathname() . '/rows');
+                foreach (['rows', 'state.json', 'state-next.json', 'lock'] as $name) {
+                    @unlink($entry->getPathname() . '/' . $name);
+                }
                 @rmdir($entry->getPathname());
             }
         }
+    }
 
+    public static function create(): self
+    {
+        self::cleanup();
         $token = bin2hex(random_bytes(24));
         $directory = self::directory($token);
         if (!@mkdir($directory, 0700)) {
@@ -35,6 +41,30 @@ final class ReportRows
             throw new \RuntimeException('ذخیرهٔ ریز سفارش‌ها ممکن نیست.');
         }
         return new self($output, $token);
+    }
+
+    public static function resume(string $token, int $offset, array $choices): self
+    {
+        $output = @fopen(self::directory($token) . '/rows', 'c+b');
+        if ($output === false) {
+            throw new \RuntimeException('باز کردن ریز سفارش‌ها ممکن نیست.');
+        }
+
+        if (fstat($output)['size'] < $offset || !ftruncate($output, $offset) || fseek($output, $offset) !== 0) {
+            fclose($output);
+            throw new \RuntimeException('بازیابی ریز سفارش‌ها ممکن نیست.');
+        }
+        $report = new self($output, $token);
+        $report->choices = array_map(static fn (array $values): array => array_fill_keys($values, true), $choices);
+        return $report;
+    }
+
+    public function offset(): int
+    {
+        if (!fflush($this->output) || ($offset = ftell($this->output)) === false) {
+            throw new \RuntimeException('ذخیرهٔ مرحلهٔ گزارش ممکن نیست.');
+        }
+        return $offset;
     }
 
     public function append(array $row): void
@@ -129,7 +159,7 @@ final class ReportRows
         return true;
     }
 
-    private static function directory(string $token): string
+    public static function directory(string $token): string
     {
         if (!preg_match('/\A[0-9a-f]{48}\z/', $token)) {
             throw new \RuntimeException('شناسهٔ گزارش معتبر نیست.');

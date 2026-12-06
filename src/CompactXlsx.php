@@ -14,7 +14,7 @@ final class CompactXlsx
             return null;
         }
         try {
-            $sheet = self::firstSheet($zip);
+            $sheet = self::firstSheet($zip)['member'] ?? null;
             $stat = $sheet !== null ? $zip->statName($sheet) : false;
             if ($stat === false || $stat['size'] <= self::STREAM_THRESHOLD) {
                 return null;
@@ -49,7 +49,7 @@ final class CompactXlsx
         }
     }
 
-    private static function firstSheet(\ZipArchive $zip): ?string
+    private static function firstSheet(\ZipArchive $zip): ?array
     {
         $book = self::metadata($zip, 'xl/workbook.xml');
         $rels = self::metadata($zip, 'xl/_rels/workbook.xml.rels');
@@ -65,7 +65,9 @@ final class CompactXlsx
             }
             $target = $relation->getAttribute('Target');
             $member = str_starts_with($target, '/') ? substr($target, 1) : 'xl/' . $target;
-            return preg_match('~\Axl/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.xml\z~', $member) ? $member : null;
+            $name = $sheets->evaluate('string((//*[local-name()="sheets"]/*[local-name()="sheet"])[1]/@name)');
+            return preg_match('~\Axl/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.xml\z~', $member)
+                ? ['member'=>$member, 'sheet'=>$name] : null;
         }
         return null;
     }
@@ -81,18 +83,134 @@ final class CompactXlsx
         return is_string($text) && @$doc->loadXML($text, LIBXML_NONET) && $doc->doctype === null ? $doc : null;
     }
 
+    public const ROWS_PER_PART = 5000;
+
+    public static function prepareParts(string $path, array $columns, int $lastRow): ?array
+    {
+        $zip = new \ZipArchive();
+        if ($zip->open($path) !== true) {
+            return null;
+        }
+        try {
+            $first = self::firstSheet($zip);
+            $stat = $first === null ? false : $zip->statName($first['member']);
+            if ($stat === false || $stat['size'] <= 4 * 1024 * 1024) {
+                return null;
+            }
+        } finally {
+            $zip->close();
+        }
+
+        $last = 1;
+        $header = '';
+        $part = -1;
+        $writer = null;
+        $namespace = '';
+        foreach (self::selectedRows('zip://' . realpath($path) . '#' . $first['member'], $columns, $lastRow) as [$row, $xml, $namespace]) {
+            if ($row === 1) {
+                $header = $xml;
+                continue;
+            }
+            $last = max($last, $row);
+            if ($xml === '') {
+                continue;
+            }
+            $number = intdiv($row - 2, self::ROWS_PER_PART);
+            if ($number !== $part) {
+                if ($writer !== null) {
+                    self::finishSheet($writer);
+                }
+                $part = $number;
+                $writer = self::openSheet($path . '-part-' . $part . '.xml', $namespace);
+                $writer->writeRaw($header);
+            }
+            if (!$writer->writeRaw($xml)) {
+                throw new \RuntimeException('نوشتن قطعهٔ کاربرگ ممکن نیست.');
+            }
+        }
+        if ($writer !== null) {
+            self::finishSheet($writer);
+        }
+        if ($header === '') {
+            throw new \RuntimeException('ردیف عنوان کاربرگ خالی است.');
+        }
+        $empty = self::openSheet($path . '-part-empty.xml', $namespace);
+        $empty->writeRaw($header);
+        self::finishSheet($empty);
+
+        $base = $path . '-base';
+        if (!@copy($path, $base) || $zip->open($base) !== true) {
+            throw new \RuntimeException('آماده‌سازی قالب کاربرگ ممکن نیست.');
+        }
+        $deleted = $zip->deleteName($first['member']);
+        if (!$zip->close() || !$deleted) {
+            throw new \RuntimeException('ذخیرهٔ قالب کاربرگ ممکن نیست.');
+        }
+        return $first + ['path'=>$path, 'base'=>$base, 'last'=>$last];
+    }
+
+    public static function partFile(array $source, int $row): string
+    {
+        $part = intdiv($row - 2, self::ROWS_PER_PART);
+        $stem = $source['path'] . '-part-';
+        $xml = $stem . $part . '.xml';
+        $copy = $source['path'] . '-active';
+        $zip = new \ZipArchive();
+        if (!@copy($source['base'], $copy) || $zip->open($copy) !== true) {
+            throw new \RuntimeException('آماده‌سازی قطعهٔ کاربرگ ممکن نیست.');
+        }
+        $added = $zip->addFile(is_file($xml) ? $xml : $stem . 'empty.xml', $source['member']);
+        if (!$zip->close() || !$added) {
+            throw new \RuntimeException('ذخیرهٔ قطعهٔ کاربرگ ممکن نیست.');
+        }
+        return $copy;
+    }
+
+    private static function openSheet(string $target, string $namespace): \XMLWriter
+    {
+        $writer = new \XMLWriter();
+        if (!$writer->openUri($target)) {
+            throw new \RuntimeException('نوشتن کاربرگ موقت ممکن نیست.');
+        }
+        $writer->startDocument('1.0', 'UTF-8');
+        $writer->startElementNS(null, 'worksheet', $namespace);
+        $writer->startElement('sheetData');
+        return $writer;
+    }
+
+    private static function finishSheet(\XMLWriter $writer): void
+    {
+        if (!$writer->endDocument() || $writer->flush() === -1) {
+            throw new \RuntimeException('ذخیرهٔ کاربرگ موقت کامل نشد.');
+        }
+    }
+
     private static function copySelectedCells(string $source, string $target, array $columns, int $lastRow): void
     {
+        $writer = null;
+        foreach (self::selectedRows($source, $columns, $lastRow) as [, $xml, $namespace]) {
+            $writer ??= self::openSheet($target, $namespace);
+            if ($xml !== '' && !$writer->writeRaw($xml)) {
+                throw new \RuntimeException('نوشتن کاربرگ موقت ممکن نیست.');
+            }
+        }
+        if ($writer === null) {
+            throw new \RuntimeException('کاربرگ فاقد ردیف داده است.');
+        }
+        self::finishSheet($writer);
+    }
+
+    private static function selectedRows(string $source, array $columns, int $lastRow): \Generator
+    {
         $reader = new \XMLReader();
-        $writer = new \XMLWriter();
         $previousErrors = libxml_use_internal_errors(true);
         libxml_clear_errors();
         try {
-            if (!$reader->open($source, null, LIBXML_NONET) || !$writer->openUri($target)) {
+            if (!$reader->open($source, null, LIBXML_NONET)) {
                 throw new \RuntimeException('خواندن جریانی کاربرگ بزرگ ممکن نیست.');
             }
-            $writer->startDocument('1.0', 'UTF-8');
-            $started = false;
+            $namespace = null;
+            $previousRow = 0;
             while ($reader->read()) {
                 if ($reader->nodeType === \XMLReader::DOC_TYPE) {
                     throw new \RuntimeException('ساختار XML کاربرگ معتبر نیست.');
@@ -101,18 +219,17 @@ final class CompactXlsx
                     continue;
                 }
                 if ($reader->localName === 'worksheet' && $reader->depth === 0) {
-                    $writer->startElementNS(null, 'worksheet', $reader->namespaceURI);
-                    $writer->startElement('sheetData');
-                    $started = true;
+                    $namespace = $reader->namespaceURI;
                 }
-                if (!$started || $reader->localName !== 'row' || $reader->depth !== 2) {
+                if ($namespace === null || $reader->localName !== 'row' || $reader->depth !== 2) {
                     continue;
                 }
 
-                $rowNumber = (int) $reader->getAttribute('r');
-                if ($rowNumber > $lastRow) {
-                    throw new \RuntimeException('کاربرگ اول بیش از ۵۰٬۰۰۰ ردیف داده دارد.');
+                $number = (int) $reader->getAttribute('r');
+                if ($number <= $previousRow || $number > $lastRow) {
+                    throw new \RuntimeException('شمارهٔ ردیف کاربرگ معتبر نیست یا از سقف ۱۰۰٬۰۰۰ ردیف گذشته است.');
                 }
+                $previousRow = $number;
                 $doc = new \DOMDocument();
                 if (!$doc->loadXML($reader->readOuterXml(), LIBXML_NONET)) {
                     throw new \RuntimeException('خواندن یکی از ردیف‌های کاربرگ ممکن نیست.');
@@ -126,16 +243,11 @@ final class CompactXlsx
                         $row->removeChild($child);
                     }
                 }
-                if ($row->hasChildNodes() && !$writer->writeRaw($doc->saveXML($row))) {
-                    throw new \RuntimeException('نوشتن کاربرگ موقت ممکن نیست.');
-                }
+                yield [$number, $row->hasChildNodes() ? $doc->saveXML($row) : '', $namespace];
             }
 
-            if (!$started || libxml_get_last_error() !== false) {
+            if ($namespace === null || libxml_get_last_error() !== false) {
                 throw new \RuntimeException('ساختار کاربرگ بزرگ معتبر نیست.');
-            }
-            if (!$writer->endDocument() || $writer->flush() === -1) {
-                throw new \RuntimeException('ذخیرهٔ کاربرگ موقت کامل نشد.');
             }
         } finally {
             $reader->close();

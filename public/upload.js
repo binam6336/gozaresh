@@ -26,6 +26,51 @@ async function sendChunkRequest(fields) {
     return data;
 }
 
+async function processReport(batch, manual) {
+    const number = new Intl.NumberFormat('fa-IR');
+    let version = 0;
+    let size = 5000;
+    let failures = 0;
+    while (true) {
+        let response;
+        try {
+            response = await fetch('process.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ batch, version, size, manual }),
+            });
+        } catch (error) {
+            if (++failures > 3) throw error;
+        }
+        if (!response || response.status >= 500) {
+            if (response && ++failures > 3) throw new Error(uploadFailure(response.status, 'پردازش'));
+            size = Math.max(500, Math.floor(size / 2));
+            uploadStatus.textContent = 'در حال تلاش دوباره با مرحله‌های کوچک‌تر…';
+            await new Promise(resolve => setTimeout(resolve, 750));
+            continue;
+        }
+
+        const state = await response.json();
+        if (!response.ok) throw new Error(state.error ?? uploadFailure(response.status, 'پردازش'));
+        if (state.stage === 'busy') {
+            await new Promise(resolve => setTimeout(resolve, 750));
+            continue;
+        }
+        failures = 0;
+        version = state.version;
+        size = Math.min(5000, size + 500);
+        if (state.stage === 'done') return;
+        if (state.stage === 'prepareCharges') {
+            uploadStatus.textContent = 'در حال آماده‌سازی گزارش شارژ پنل…';
+            continue;
+        }
+        if (state.total > 0) {
+            uploadProgress.value = state.processed / state.total;
+            uploadStatus.textContent = `پردازش ${number.format(state.processed)} از ${number.format(state.total)} ردیف`;
+        }
+    }
+}
+
 reconciliationForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (submitButton.disabled) return;
@@ -68,9 +113,11 @@ reconciliationForm.addEventListener('submit', async event => {
             }
         }
 
-        uploadStatus.textContent = 'آپلود کامل شد. در حال پردازش گزارش‌ها…';
+        uploadStatus.textContent = 'آپلود کامل شد. در حال آماده‌سازی گزارش سفارشات…';
         uploadProgress.removeAttribute('value');
-        calculation.set('batch', batch);
+        await processReport(batch, Object.fromEntries(calculation));
+        uploadStatus.textContent = 'در حال دریافت نتیجهٔ نهایی…';
+        calculation.set('report_job', batch);
         const response = await fetch(reconciliationForm.action, { method: 'POST', body: calculation });
         if (!response.ok) {
             const plain = (response.headers.get('Content-Type') ?? '').startsWith('text/plain');

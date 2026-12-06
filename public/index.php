@@ -5,6 +5,7 @@ use Tapin\Reconciliation;
 use Tapin\Workbook;
 use Tapin\StagedUpload;
 use Tapin\ReportRows;
+use Tapin\ProcessingJob;
 
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -59,27 +60,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $manual[$key] = $input;
         }
-        $book = new Workbook();
-        if (isset($_POST['batch'])) {
-            $batch = is_string($_POST['batch']) ? $_POST['batch'] : '';
-            $directory = StagedUpload::claim($batch);
-            $ordersPath = $directory . '/orders';
-            $chargesPath = $directory . '/charges';
+        if (isset($_POST['report_job'])) {
+            $reportToken = is_string($_POST['report_job']) ? $_POST['report_job'] : '';
+            [$result, $filterOptions] = ProcessingJob::completed($reportToken);
         } else {
-            $ordersPath = Workbook::upload($_FILES['orders'] ?? null);
-            $chargesPath = Workbook::upload($_FILES['charges'] ?? null);
-        }
-        $orders = $book->rows($ordersPath, true);
-        $charges = $book->rows($chargesPath, false);
-        $report = ReportRows::create();
-        register_shutdown_function(static function () use ($report, &$reportReady): void {
-            if (!$reportReady) {
-                $report->discard();
+            $book = new Workbook();
+            if (isset($_POST['batch'])) {
+                $batch = is_string($_POST['batch']) ? $_POST['batch'] : '';
+                $directory = StagedUpload::claim($batch);
+                $ordersPath = $directory . '/orders';
+                $chargesPath = $directory . '/charges';
+            } else {
+                $ordersPath = Workbook::upload($_FILES['orders'] ?? null);
+                $chargesPath = Workbook::upload($_FILES['charges'] ?? null);
             }
-        });
-        $result = (new Reconciliation())->calculate($orders, $charges, $manual, $report->append(...));
-        $filterOptions = $report->finish();
-        $reportReady = true;
+            $orders = $book->rows($ordersPath, true);
+            $charges = $book->rows($chargesPath, false);
+            $report = ReportRows::create();
+            register_shutdown_function(static function () use ($report, &$reportReady): void {
+                if (!$reportReady) {
+                    $report->discard();
+                }
+            });
+            $result = (new Reconciliation())->calculate($orders, $charges, $manual, $report->append(...));
+            $filterOptions = $report->finish();
+            $reportReady = true;
+            $reportToken = $report->token;
+        }
     } catch (RuntimeException | InvalidArgumentException $exception) {
         $error = $exception->getMessage();
     } catch (Throwable $exception) {
@@ -123,7 +130,10 @@ header('Content-Type: text/html; charset=utf-8');
 
   <div id="reconciliation-result">
   <?php if ($error !== null): ?><p role="alert" class="alert"><?= h($error) ?></p><?php endif; ?>
-  <?php if ($result !== null): $totals = $result['totals']; ?>
+  <?php if ($result !== null):
+      $totals = $result['totals'];
+      $skippedCount = $result['skippedCount'] ?? count($result['skipped']);
+  ?>
     <section class="balance" aria-labelledby="balance-label">
       <h2 id="balance-label">ماندهٔ محاسبه‌شدهٔ کیف پول</h2>
       <?php if ($result['balance'] === null): ?>
@@ -145,23 +155,23 @@ header('Content-Type: text/html; charset=utf-8');
           <div><dt><?= h($label) ?></dt><dd><bdi><?= h(rial($amount)) ?></bdi></dd></div>
         <?php endforeach; ?>
       </dl>
-      <p class="hint"><?= h($result['count']) ?> سفارش، <?= $result['count'] - count($result['skipped']) ?> بارکددار، <?= count($result['skipped']) ?> بدون بارکد، <?= h($result['chargeCount']) ?> ردیف شارژ</p>
+      <p class="hint"><?= h($result['count']) ?> سفارش، <?= $result['count'] - $skippedCount ?> بارکددار، <?= $skippedCount ?> بدون بارکد، <?= h($result['chargeCount']) ?> ردیف شارژ</p>
     </section>
 
     <?php foreach (['errors'=>'خطاهای داده', 'warnings'=>'هشدارهای محاسباتی'] as $key => $label): ?>
       <?php if ($result[$key] !== []): ?>
         <details class="panel" <?= $key === 'errors' ? 'open' : '' ?>>
-          <summary><?= h($label) ?> (<?= count($result[$key]) ?>)</summary>
+          <summary><?= h($label) ?> (<?= ($result[$key . 'Count'] ?? count($result[$key])) ?>)</summary>
           <ul><?php foreach (array_slice($result[$key], 0, ReportRows::PAGE_SIZE) as $message): ?><li><?= h($message) ?></li><?php endforeach; ?></ul>
-          <?php if (count($result[$key]) > ReportRows::PAGE_SIZE): ?><p>۱۰۰ مورد اول نمایش داده شده است.</p><?php endif; ?>
+          <?php if (($result[$key . 'Count'] ?? count($result[$key])) > ReportRows::PAGE_SIZE): ?><p>۱۰۰ مورد اول نمایش داده شده است.</p><?php endif; ?>
         </details>
       <?php endif; ?>
     <?php endforeach; ?>
 
     <section class="panel">
       <h2>ریز سفارش‌های بارکددار</h2>
-      <div id="order-filters" data-report="<?= h($report->token) ?>"
-           data-total="<?= h($result['count'] - count($result['skipped'])) ?>"
+      <div id="order-filters" data-report="<?= h($reportToken) ?>"
+           data-total="<?= h($result['count'] - $skippedCount) ?>"
            data-options="<?= h(json_encode($filterOptions, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) ?>" hidden>
         <label class="barcode-filter">جست‌وجوی بارکد<input type="search" dir="ltr" id="barcode-filter"></label>
         <div id="filter-rules"></div>
@@ -208,7 +218,7 @@ header('Content-Type: text/html; charset=utf-8');
     </section>
 
     <details class="panel">
-      <summary>سفارش‌های کنارگذاشته‌شدهٔ بدون بارکد (<?= count($result['skipped']) ?>)</summary>
+      <summary>سفارش‌های کنارگذاشته‌شدهٔ بدون بارکد (<?= $skippedCount ?>)</summary>
       <?php if ($result['skipped'] !== []): ?>
         <div class="scroll"><table>
           <thead><tr><th>ردیف Excel</th><th>تاریخ</th><th>روش پرداخت</th><th>وضعیت</th></tr></thead>
@@ -217,7 +227,7 @@ header('Content-Type: text/html; charset=utf-8');
               <td><?= h($order['method']) ?></td><td><?= h($order['status']) ?></td></tr>
           <?php endforeach; ?></tbody>
         </table></div>
-        <?php if (count($result['skipped']) > ReportRows::PAGE_SIZE): ?><p>۱۰۰ مورد اول نمایش داده شده است.</p><?php endif; ?>
+        <?php if ($skippedCount > ReportRows::PAGE_SIZE): ?><p>۱۰۰ مورد اول نمایش داده شده است.</p><?php endif; ?>
       <?php endif; ?>
     </details>
   <?php endif; ?>

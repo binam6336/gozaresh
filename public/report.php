@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use Tapin\ReportRows;
 use Tapin\Values;
+use Tapin\Workbook;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/views/format.php';
@@ -22,7 +23,7 @@ try {
     $page = $data['page'] ?? null;
     $barcode = $data['barcode'] ?? '';
     $filters = $data['filters'] ?? [];
-    if (!is_string($token) || !is_int($page) || $page < 1 || $page > 500
+    if (!is_string($token) || !is_int($page) || $page < 1 || $page > (int) ceil(Workbook::MAX_ROWS / ReportRows::PAGE_SIZE)
         || !is_string($barcode) || !is_array($filters)) {
         throw new RuntimeException('درخواست فیلتر معتبر نیست.');
     }

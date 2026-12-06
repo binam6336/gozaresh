@@ -82,9 +82,14 @@ final class StagedUpload
         }
     }
 
-    public static function claim(string $token): string
+    public static function claim(string $token, bool $retain = false): string
     {
         $directory = self::directory($token);
+        $claimed = $directory . '-processing';
+        if ($retain && is_dir($claimed)) {
+            @touch($claimed);
+            return $claimed;
+        }
         $sizes = self::sizes($directory);
         foreach ($sizes as $file => $size) {
             if (@filesize($directory . '/' . $file) !== $size) {
@@ -92,13 +97,19 @@ final class StagedUpload
             }
         }
 
-        $claimed = $directory . '-processing';
         if (!@rename($directory, $claimed)) {
             throw new \RuntimeException('فایل‌های موقت در دسترس نیستند یا درخواست قبلاً پردازش شده است.');
         }
         @touch($claimed);
-        register_shutdown_function(static fn () => self::remove($claimed));
+        if (!$retain) {
+            register_shutdown_function(static fn () => self::remove($claimed));
+        }
         return $claimed;
+    }
+
+    public static function finish(string $token): void
+    {
+        self::remove(self::directory($token) . '-processing');
     }
 
     public static function discard(string $token): void
@@ -125,9 +136,15 @@ final class StagedUpload
 
     private static function remove(string $directory): void
     {
-        foreach (['orders', 'charges', 'sizes.json'] as $name) {
-            @unlink($directory . '/' . $name);
+        foreach (['orders', 'charges'] as $file) {
+            foreach (['', '-compact', '-base', '-active'] as $suffix) {
+                @unlink($directory . '/' . $file . $suffix);
+            }
+            foreach (glob($directory . '/' . $file . '-part-*.xml') ?: [] as $part) {
+                @unlink($part);
+            }
         }
+        @unlink($directory . '/sizes.json');
         @rmdir($directory);
     }
 }

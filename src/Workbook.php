@@ -9,6 +9,7 @@ use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 
 final class Workbook
 {
+    public const MAX_ROWS = 100000;
     private const ORDER_HEADERS = [
         'E'=>['تاریخ ثبت'], 'H'=>['بارکد', 'بارکد پستی'], 'I'=>['روش پرداخت'],
         'R'=>['مبلغ کالا، خدمات و حق ثبت'], 'S'=>['هزینه ارسال'],
@@ -30,6 +31,18 @@ final class Workbook
 
     public function rows(string $path, bool $orders): \Generator
     {
+        $source = $this->prepare($path, $orders);
+        try {
+            yield from $this->readPrepared($source, $orders);
+        } finally {
+            if ($source['path'] !== $path) {
+                @unlink($source['path']);
+            }
+        }
+    }
+
+    public function prepare(string $path, bool $orders, bool $staged = false): array
+    {
         $limit = ini_parse_quantity((string) ini_get('memory_limit'));
         $signature = @file_get_contents($path, false, null, 0, 8);
         if ($signature === "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"
@@ -37,42 +50,46 @@ final class Workbook
             throw new \RuntimeException('حافظهٔ PHP برای باز کردن این فایل XLS کافی نیست. گزارش را به XLSX تبدیل کنید یا بازهٔ کوچک‌تری بگیرید.');
         }
 
+        $compact = null;
         try {
             $type = IOFactory::identify($path, [IOFactory::READER_XLS, IOFactory::READER_XLSX]);
-        } catch (\PhpOffice\PhpSpreadsheet\Exception $exception) {
-            throw new \RuntimeException('خواندن فایل Excel ممکن نیست. فایل XLS یا XLSX سالم انتخاب کنید.', 0, $exception);
-        }
-        $columns = array_keys($orders ? self::ORDER_HEADERS : self::CHARGE_HEADERS);
-        $compact = $type === IOFactory::READER_XLSX
-            ? CompactXlsx::prepare($path, $orders ? [...$columns, 'F'] : $columns, 50001)
-            : null;
-        try {
-            yield from $this->readRows($compact ?? $path, $type, $orders);
-        } finally {
+            $columns = array_keys($orders ? self::ORDER_HEADERS : self::CHARGE_HEADERS);
+            if ($type === IOFactory::READER_XLSX) {
+                $columns = $orders ? [...$columns, 'F'] : $columns;
+                if ($staged && ($parts = CompactXlsx::prepareParts($path, $columns, self::MAX_ROWS + 1)) !== null) {
+                    return $parts + ['type'=>$type];
+                }
+                $compact = CompactXlsx::prepare($path, $columns, self::MAX_ROWS + 1);
+            }
+            $info = IOFactory::createReader($type)->listWorksheetInfo($compact ?? $path);
+            $last = $info[0]['totalRows'] ?? 0;
+            if ($last < 1) {
+                throw new \RuntimeException('فایل فاقد کاربرگِ دارای داده است.');
+            }
+            if ($last > self::MAX_ROWS + 1) {
+                throw new \RuntimeException('کاربرگ اول بیش از ۱۰۰٬۰۰۰ ردیف داده دارد.');
+            }
+            return ['path'=>$compact ?? $path, 'type'=>$type, 'sheet'=>$info[0]['worksheetName'], 'last'=>$last];
+        } catch (\Throwable $exception) {
             if ($compact !== null) {
                 @unlink($compact);
             }
+            if ($exception instanceof \PhpOffice\PhpSpreadsheet\Exception) {
+                throw new \RuntimeException('خواندن فایل Excel ممکن نیست. فایل XLS یا XLSX سالم انتخاب کنید.', 0, $exception);
+            }
+            throw $exception;
         }
     }
 
-    private function readRows(string $path, string $type, bool $orders): \Generator
-    {
-        try {
-            $reader = IOFactory::createReader($type);
-            $info = $reader->listWorksheetInfo($path);
-            if ($info === [] || $info[0]['totalRows'] < 1) {
-                throw new \RuntimeException('فایل فاقد کاربرگِ دارای داده است.');
-            }
-            $last = $info[0]['totalRows'];
-            if ($last > 50001) {
-                throw new \RuntimeException('کاربرگ اول بیش از ۵۰٬۰۰۰ ردیف داده دارد.');
-            }
-            $headers = $orders ? self::ORDER_HEADERS : self::CHARGE_HEADERS;
-            $reader->setReadEmptyCells(false);
-            $reader->setLoadSheetsOnly($info[0]['worksheetName']);
-        } catch (\PhpOffice\PhpSpreadsheet\Exception $exception) {
-            throw new \RuntimeException('خواندن فایل Excel ممکن نیست. فایل XLS یا XLSX سالم انتخاب کنید.', 0, $exception);
-        }
+    public function readPrepared(
+        array $source, bool $orders, int $start = 2, ?int $end = null, bool $allowEmpty = false,
+    ): \Generator {
+        $path = $source['path'];
+        $last = min($source['last'], $end ?? $source['last']);
+        $headers = $orders ? self::ORDER_HEADERS : self::CHARGE_HEADERS;
+        $reader = IOFactory::createReader($source['type']);
+        $reader->setReadEmptyCells(false);
+        $reader->setLoadSheetsOnly($source['sheet']);
 
         $columns = array_keys($headers);
         $filter = new class($orders ? [...$columns, 'F'] : $columns) implements IReadFilter {
@@ -93,7 +110,7 @@ final class Workbook
         $batchSize = ($limit < 0 || $limit >= 384 * 1024 * 1024) && filesize($path) <= 64 * 1024 * 1024
             ? 17000
             : 8000;
-        for ($first = 2; $first <= $last || $first === 2; $first += $batchSize) {
+        for ($first = $start; $first <= $last || ($first === 2 && $start === 2); $first += $batchSize) {
             $filter->first = $first;
             $filter->last = min($last, $first + $batchSize - 1);
             try {
@@ -146,7 +163,7 @@ final class Workbook
                 unset($book, $sheet);
             }
         }
-        if (!$found) {
+        if (!$found && !$allowEmpty) {
             throw new \RuntimeException('کاربرگ فقط عنوان دارد و فاقد ردیف داده است.');
         }
     }
