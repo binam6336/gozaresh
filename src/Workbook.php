@@ -30,6 +30,13 @@ final class Workbook
 
     public function rows(string $path, bool $orders): \Generator
     {
+        $limit = ini_parse_quantity((string) ini_get('memory_limit'));
+        $signature = @file_get_contents($path, false, null, 0, 8);
+        if ($signature === "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"
+            && $limit > 0 && filesize($path) > $limit - memory_get_usage(true)) {
+            throw new \RuntimeException('حافظهٔ PHP برای باز کردن این فایل XLS کافی نیست. گزارش را به XLSX تبدیل کنید یا بازهٔ کوچک‌تری بگیرید.');
+        }
+
         try {
             $type = IOFactory::identify($path, [IOFactory::READER_XLS, IOFactory::READER_XLSX]);
             $reader = IOFactory::createReader($type);
@@ -53,6 +60,7 @@ final class Workbook
                 }
             });
             $book = $reader->load($path);
+            unset($reader);
         } catch (\PhpOffice\PhpSpreadsheet\Exception $exception) {
             throw new \RuntimeException('خواندن فایل Excel ممکن نیست. فایل XLS یا XLSX سالم انتخاب کنید.', 0, $exception);
         }

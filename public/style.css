@@ -42,3 +42,6 @@ th, td { padding: .55rem; border-bottom: 1px solid #dce5df; white-space: nowrap;
 th { background: #eef4f0; }
 .events { white-space: normal; min-width: 17rem; }
 .events ul { margin: 0; padding-inline-start: 1rem; }
+
+#upload-progress { display: block; width: min(100%, 28rem); }
+#upload-progress[hidden] { display: none; }

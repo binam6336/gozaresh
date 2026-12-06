@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use Tapin\Reconciliation;
 use Tapin\Workbook;
+use Tapin\StagedUpload;
 
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -27,6 +28,33 @@ $manual = array_fill_keys(array_keys($manualLabels), '0');
 $error = null;
 $result = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (isset($_POST['batch'])) {
+        ini_set('display_errors', '0');
+        header('Content-Type: text/plain; charset=utf-8');
+        $bufferLevel = ob_get_level();
+        ob_start();
+        $reserve = str_repeat(' ', 262144);
+        register_shutdown_function(static function () use (&$reserve, $bufferLevel): void {
+            $reserve = '';
+            $fatal = error_get_last();
+            if ($fatal === null || !in_array($fatal['type'], [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+                return;
+            }
+            while (ob_get_level() > $bufferLevel) {
+                ob_end_clean();
+            }
+            http_response_code(503);
+            header('Content-Type: text/plain; charset=utf-8');
+            $message = $fatal['message'];
+            echo str_contains($message, 'Allowed memory size') || str_contains($message, 'Maximum execution time')
+                ? 'پردازش به محدودیت حافظه یا زمان سرور رسید. گزارش را در بازه‌های کوچک‌تر دریافت کنید.'
+                : 'پردازش گزارش در سرور متوقف شد. دوباره تلاش کنید.';
+        });
+        if (function_exists('set_time_limit')) {
+            set_time_limit(120);
+        }
+    }
+
     try {
         $autoload = dirname(__DIR__) . '/vendor/autoload.php';
         if (!is_file($autoload)) {
@@ -41,8 +69,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $manual[$key] = $input;
         }
         $book = new Workbook();
-        $orders = $book->rows(Workbook::upload($_FILES['orders'] ?? null), true);
-        $charges = $book->rows(Workbook::upload($_FILES['charges'] ?? null), false);
+        if (isset($_POST['batch'])) {
+            $batch = is_string($_POST['batch']) ? $_POST['batch'] : '';
+            $directory = StagedUpload::claim($batch);
+            $ordersPath = $directory . '/orders';
+            $chargesPath = $directory . '/charges';
+        } else {
+            $ordersPath = Workbook::upload($_FILES['orders'] ?? null);
+            $chargesPath = Workbook::upload($_FILES['charges'] ?? null);
+        }
+        $orders = $book->rows($ordersPath, true);
+        $charges = $book->rows($chargesPath, false);
         $result = (new Reconciliation())->calculate($orders, $charges, $manual);
     } catch (RuntimeException | InvalidArgumentException $exception) {
         $error = $exception->getMessage();
@@ -51,6 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'پردازش فایل‌ها کامل نشد. ساختار فایل و تنظیمات PHP را بررسی کنید.';
     }
 }
+header('Content-Type: text/html; charset=utf-8');
 ?>
 <!doctype html>
 <html lang="fa" dir="rtl">
@@ -60,11 +98,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <title>مغایرت‌گیری کیف پول تاپین</title>
   <link rel="stylesheet" href="style.css">
   <script src="filter.js" defer></script>
+  <script src="upload.js" defer></script>
 </head>
 <body>
 <main>
   <header><span class="brand">گزارش مالی</span><h1>مغایرت‌گیری کیف پول تاپین</h1></header>
-  <form method="post" enctype="multipart/form-data" class="panel">
+  <form method="post" enctype="multipart/form-data" class="panel" id="reconciliation-form">
     <div class="grid uploads">
       <label>گزارش سفارشات<input name="orders" type="file" accept=".xls,.xlsx" required></label>
       <label>گزارش شارژ پنل<input name="charges" type="file" accept=".xls,.xlsx" required></label>
@@ -78,8 +117,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <?php endforeach; ?>
     </div>
     <button type="submit">محاسبه</button>
+    <p id="upload-status" role="status" hidden></p>
+    <progress id="upload-progress" max="1" value="0" aria-label="پیشرفت آپلود" hidden></progress>
+    <p id="upload-error" class="alert" role="alert" hidden></p>
   </form>
 
+  <div id="reconciliation-result">
   <?php if ($error !== null): ?><p role="alert" class="alert"><?= h($error) ?></p><?php endif; ?>
   <?php if ($result !== null): $totals = $result['totals']; ?>
     <section class="balance" aria-labelledby="balance-label">
@@ -195,6 +238,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <?php endif; ?>
     </details>
   <?php endif; ?>
+  </div>
 </main>
 </body>
 </html>

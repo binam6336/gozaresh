@@ -1,6 +1,6 @@
-const filterPanel = document.querySelector('#order-filters');
-
-if (filterPanel) {
+function initializeOrderFilters() {
+    const filterPanel = document.querySelector('#order-filters');
+    if (!filterPanel) return;
     const rows = [...document.querySelectorAll('#order-rows [data-barcode]')];
     const barcode = document.querySelector('#barcode-filter');
     const rules = document.querySelector('#filter-rules');
@@ -105,3 +105,6 @@ if (filterPanel) {
     filterPanel.hidden = false;
     applyFilters();
 }
+
+initializeOrderFilters();
+document.addEventListener('reconciliation:rendered', initializeOrderFilters);
