@@ -16,6 +16,9 @@ final class OrderRules
     public function evaluate(array $order): array
     {
         $method = str_replace('-', ' ', Values::label($order['I']));
+        if (in_array($method, ['پرداخت آنلاین', 'پرداخت آنلاین (با اعتبار پنل)'], true)) {
+            $method = 'آنلاین';
+        }
         $status = str_replace('-', ' ', Values::label($order['X']));
         $status = match ($status) {
             'برگشت خورده' => 'برگشتی',

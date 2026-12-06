@@ -77,6 +77,16 @@ foreach ($fixture as [$method, $status, $prepaid, $expected]) {
     check('قانون سفارش', $input, $expected, [$result['credit'], $result['debit'], array_column($result['events'], 'type')]);
 }
 
+$panelOnline = 'پرداخت آنلاین (با اعتبار پنل)';
+$orders = [
+    2=>order($panelOnline, $normal, 0, ['T'=>-1618980, 'S'=>1514480, 'R'=>7571500, 'V'=>9118980]),
+    20=>order($panelOnline, $settled, 0, ['T'=>-520300, 'S'=>520300, 'R'=>400000, 'V'=>920300]),
+];
+$report = $reconciliation->calculate($orders, [], []);
+check('عنوان آنلاین در خروجی تاپین', $orders, [[], 2139280, 0, -2139280, [-143000, 33000]],
+    [$report['errors'], $report['debit'], $report['credit'], $report['balance'],
+        array_column(array_column($report['details'], 'metrics'), 'packaging')]);
+
 $rules = new OrderRules();
 $input = order($free, $normal);
 $result = $rules->evaluate($input);
