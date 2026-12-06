@@ -22,8 +22,8 @@ final class Workbook
         if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'] ?? '')) {
             throw new \RuntimeException('فایل دریافت نشد یا اندازهٔ آن از حد مجاز بیشتر است.');
         }
-        if (($upload['size'] ?? 0) <= 0 || $upload['size'] > 10 * 1024 * 1024) {
-            throw new \RuntimeException('اندازهٔ فایل باید بین ۱ بایت و ۱۰ مگابایت باشد.');
+        if (($upload['size'] ?? 0) <= 0 || $upload['size'] > 150 * 1024 * 1024) {
+            throw new \RuntimeException('اندازهٔ فایل باید بین ۱ بایت و ۱۵۰ مگابایت باشد.');
         }
         return $upload['tmp_name'];
     }

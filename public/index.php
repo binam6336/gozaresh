@@ -69,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <label>گزارش سفارشات<input name="orders" type="file" accept=".xls,.xlsx" required></label>
       <label>گزارش شارژ پنل<input name="charges" type="file" accept=".xls,.xlsx" required></label>
     </div>
-    <p class="hint">فرمت XLS یا XLSX، حداکثر ۱۰ مگابایت برای هر فایل</p>
+    <p class="hint">فرمت XLS یا XLSX، حداکثر ۱۵۰ مگابایت برای هر فایل</p>
     <div class="grid">
       <?php foreach ($manualLabels as $key => $label): ?>
         <label><?= h($label) ?> <small>ریال</small>
