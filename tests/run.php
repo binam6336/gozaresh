@@ -97,6 +97,20 @@ foreach (['تایید مدیر مالی', 'تأیید مدیر مالی', 'قب�
 }
 
 $rules = new OrderRules();
+foreach ([
+    ['1404-12-29', 50000, 0],
+    ['1405-02-14 08-15-00', 50000, 0],
+    ['1405-02-15 23-59-59', 50000, 0],
+    ['۱۴۰۵/۲/۱۶', 17000, 0],
+    ['1405-03-01', 17000, 0],
+    ['', 50000, 1],
+] as [$date, $fee, $warningCount]) {
+    $dated = order($free, $normal, 0, ['E'=>$date]);
+    $datedResult = $rules->evaluate($dated);
+    check('تاریخ شروع هزینه POD', $date, [$fee,$warningCount],
+        [$datedResult['metrics']['tapin'], count($datedResult['warnings'])]);
+}
+
 $input = order($free, $normal);
 $result = $rules->evaluate($input);
 check('کارمزد و کالا و بسته‌بندی', $input, [-150000,150000,17000,433000,47000],

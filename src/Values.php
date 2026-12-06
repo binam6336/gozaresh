@@ -16,6 +16,21 @@ final class Values
         return trim(preg_replace('/\s+/u', ' ', $value) ?? '');
     }
 
+    public static function jalaliDateKey(mixed $value): ?int
+    {
+        $text = strtr(self::label($value), self::DIGITS);
+        if (!preg_match('/\A(1[34][0-9]{2})([-\/])([0-9]{1,2})\2([0-9]{1,2})(?=\s|T|$)/u', $text, $parts)) {
+            return null;
+        }
+        $year = (int) $parts[1];
+        $month = (int) $parts[3];
+        $day = (int) $parts[4];
+        if ($month < 1 || $month > 12 || $day < 1 || $day > ($month <= 6 ? 31 : 30)) {
+            return null;
+        }
+        return $year * 10000 + $month * 100 + $day;
+    }
+
     public static function money(mixed $value): int
     {
         if (is_float($value)) {

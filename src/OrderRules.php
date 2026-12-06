@@ -6,6 +6,7 @@ namespace Tapin;
 final class OrderRules
 {
     public const POD = 33000;
+    private const POD_CUTOFF = 14050215;
     public const UNUSED_FEE = 38500;
     private const METHODS = ['آنلاین', 'پس کرایه', 'ارسال رایگان', 'پرداخت در محل'];
     private const STATUSES = [
@@ -73,7 +74,12 @@ final class OrderRules
             }
         }
         if (isset($metrics['deducted'], $metrics['S'])) {
-            $metrics['tapin'] = $metrics['deducted'] - $metrics['S'] - self::POD;
+            $date = Values::jalaliDateKey($order['E'] ?? null);
+            if ($date === null) {
+                $warnings[] = 'تاریخ ثبت قابل تشخیص نیست. هزینه POD از کارمزد کسر نشد.';
+            }
+            $pod = $date !== null && $date > self::POD_CUTOFF ? self::POD : 0;
+            $metrics['tapin'] = $metrics['deducted'] - $metrics['S'] - $pod;
         }
         if (isset($metrics['R'], $metrics['tapin'])) {
             $metrics['goods'] = $metrics['R'] - $metrics['tapin'];
