@@ -75,7 +75,7 @@ final class OrderRules
             $metrics['goods'] = $metrics['R'] - $metrics['tapin'];
         }
         if (isset($metrics['V'], $metrics['goods'])) {
-            $metrics['packaging'] = $metrics['V'] - $metrics['deducted'] - $metrics['R'] - $metrics['tapin'];
+            $metrics['packaging'] = $metrics['V'] - $metrics['deducted'] - $metrics['goods'];
         }
         foreach (['tapin'=>'کارمزد تاپین', 'goods'=>'مبلغ کالا', 'packaging'=>'هزینه بسته‌بندی'] as $key => $label) {
             if (($metrics[$key] ?? 0) < 0) {

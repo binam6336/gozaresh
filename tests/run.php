@@ -54,13 +54,13 @@ $fixture = [
     [$online, $settled, 0, [0,150000,['deduction']]],
     [$postpaid, $normal, 0, [0,0,[]]],
     [$postpaid, $returned, 0, [0,150000,['deduction']]],
-    [$postpaid, $settled, 0, [13000,0,['packaging']]],
+    [$postpaid, $settled, 0, [47000,0,['packaging']]],
     [$free, $normal, 0, [0,150000,['deduction']]],
-    [$free, 'تسویه  مدیر مالی', 0, [446000,150000,['deduction','goods','packaging']]],
+    [$free, 'تسویه  مدیر مالی', 0, [480000,150000,['deduction','goods','packaging']]],
     [$cod, $normal, 0, [0,150000,['deduction']]],
     [$cod, $normal, 900, [0,0,[]]],
-    [$cod, $settled, 0, [593000,150000,['deduction','refund','goods','packaging']]],
-    [$cod, $settled, 900, [443000,0,['goods','packaging']]],
+    [$cod, $settled, 0, [627000,150000,['deduction','refund','goods','packaging']]],
+    [$cod, $settled, 900, [477000,0,['goods','packaging']]],
     [$cod, $returned, 0, [0,150000,['deduction']]],
     [$cod, $returned, 900, [0,150000,['deduction']]],
     [$cod, 'پیش‌برگشتی', 900, [0,150000,['deduction']]],
@@ -83,19 +83,25 @@ $orders = [
     20=>order($panelOnline, $settled, 0, ['T'=>-520300, 'S'=>520300, 'R'=>400000, 'V'=>920300]),
 ];
 $report = $reconciliation->calculate($orders, [], []);
-check('عنوان آنلاین در خروجی تاپین', $orders, [[], 2139280, 0, -2139280, [-143000, 33000]],
+check('عنوان آنلاین در خروجی تاپین', $orders, [[], 2139280, 0, -2139280, [0, -33000]],
     [$report['errors'], $report['debit'], $report['credit'], $report['balance'],
         array_column(array_column($report['details'], 'metrics'), 'packaging')]);
 
 $rules = new OrderRules();
 $input = order($free, $normal);
 $result = $rules->evaluate($input);
-check('کارمزد و کالا و بسته‌بندی', $input, [-150000,150000,17000,433000,13000],
+check('کارمزد و کالا و بسته‌بندی', $input, [-150000,150000,17000,433000,47000],
     array_values(array_intersect_key($result['metrics'], array_flip(['T','deducted','tapin','goods','packaging']))));
 
-$input = order($free, $settled, 0, ['V'=>600000]);
+$input = order($postpaid, $settled, 1000000, ['R'=>1071500, 'S'=>979786, 'T'=>-1084286, 'U'=>0, 'V'=>3084286]);
+$report = $reconciliation->calculate([2=>$input], [], []);
+check('بسته‌بندی بر مبنای مبلغ خالص کالا', $input, [71500,1000000,1000000,1000000],
+    [$report['details'][0]['metrics']['tapin'], $report['details'][0]['metrics']['goods'],
+        $report['totals']['packaging'], $report['balance']]);
+
+$input = order($free, $settled, 0, ['V'=>580000]);
 $result = $rules->evaluate($input);
-check('بسته‌بندی منفی با هشدار', $input, [-17000,416000,true],
+check('بسته‌بندی منفی با هشدار', $input, [-3000,430000,true],
     [$result['metrics']['packaging'], $result['credit'], $result['warnings'] !== []]);
 
 $input = order('نامعتبر', 'استفاده نشده', 0, ['T'=>'ناخوانا']);
@@ -113,7 +119,7 @@ $orders = [2=>order($online, $normal), 3=>order($cod, $settled), 4=>order($postp
 $charges = [2=>['D'=>'۱٬۰۰۰٬۰۰۰'], 3=>['D'=>200000], 4=>['D'=>'متن'], 5=>['D'=>null]];
 $manual = ['expense'=>'۲۰٬۰۰۰', 'positive'=>'15,000', 'subscription'=>'5,000'];
 $report = $reconciliation->calculate($orders, $charges, $manual);
-check('کنترل دستی مجموع‌ها', [$orders,$charges,$manual], [1200000,20000,15000,5000,1808000,363500,1444500],
+check('کنترل دستی مجموع‌ها', [$orders,$charges,$manual], [1200000,20000,15000,5000,1842000,363500,1478500],
     [$report['totals']['recharge'],$report['totals']['expense'],$report['totals']['positive'],$report['totals']['subscription'],
         $report['credit'],$report['debit'],$report['balance']]);
 foreach ([order('نامعتبر', $normal), order($online, 'نامعتبر'), order($online, $normal, 0, ['T'=>''])] as $input) {
@@ -166,7 +172,7 @@ if ($argc === 3) {
     $report = $reconciliation->calculate($book->rows($argv[1], true), $book->rows($argv[2], false), []);
     $ignored = count(array_filter($report['details'], static fn ($row) => isset($row['note'])));
     check('کنترل مستقل نمونه‌های تاپین', 'دو فایل نمونه و مقادیر دستی صفر',
-        [167,135,32,110,29,20101646,22000,20123646,539000,19584646,[]],
+        [167,135,32,110,29,20101646,-66000,20035646,539000,19496646,[]],
         [$report['count'],count($report['details']),count($report['skipped']),$ignored,$report['chargeCount'],
             $report['totals']['recharge'],$report['totals']['packaging'],$report['credit'],$report['debit'],$report['balance'],$report['errors']]);
 }
