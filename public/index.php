@@ -117,7 +117,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <section class="panel">
       <h2>ریز سفارش‌های بارکددار</h2>
-      <label class="filter" hidden>جست‌وجوی بارکد<input type="search" dir="ltr" id="barcode-filter"></label>
+      <div id="order-filters" hidden>
+        <label class="barcode-filter">جست‌وجوی بارکد<input type="search" dir="ltr" id="barcode-filter"></label>
+        <div id="filter-rules"></div>
+        <div class="filter-actions">
+          <button type="button" id="add-filter">افزودن شرط</button>
+          <button type="button" id="clear-filters">پاک کردن فیلترها</button>
+          <span id="filter-count" role="status"></span>
+        </div>
+      </div>
+      <template id="filter-rule">
+        <div class="filter-rule">
+          <label>معیار
+            <select class="filter-field">
+              <option value="method">روش پرداخت</option>
+              <option value="status">وضعیت</option>
+              <option value="before">قبل از تاریخ</option>
+              <option value="after">بعد از تاریخ</option>
+              <option value="on">در تاریخ</option>
+            </select>
+          </label>
+          <label>مقدار <select class="filter-value"></select></label>
+          <label hidden>تاریخ شمسی <input class="filter-date" dir="ltr" placeholder="۱۴۰۵/۰۲/۱۵" autocomplete="off"></label>
+          <button type="button" class="remove-filter">حذف شرط</button>
+        </div>
+      </template>
       <div class="scroll" tabindex="0" aria-label="جدول ریز سفارش‌ها">
         <table>
           <thead><tr>
@@ -128,7 +152,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           </tr></thead>
           <tbody id="order-rows">
           <?php foreach ($result['details'] as $order): ?>
-            <tr data-barcode="<?= h($order['barcode']) ?>">
+            <tr data-barcode="<?= h($order['barcode']) ?>"
+                data-method="<?= h(\Tapin\Values::label($order['method'])) ?>"
+                data-status="<?= h(\Tapin\Values::label($order['status'])) ?>"
+                data-date="<?= h(\Tapin\Values::jalaliDateKey($order['date'])) ?>">
               <td><?= h($order['row']) ?></td><td dir="ltr"><?= h($order['barcode']) ?></td>
               <td dir="ltr"><?= h($order['date']) ?></td><td><?= h($order['method']) ?></td><td><?= h($order['status']) ?></td>
               <?php foreach (['T', 'S', 'tapin', 'goods', 'U', 'W', 'packaging'] as $key): ?>

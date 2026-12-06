@@ -18,8 +18,8 @@ label, summary { font-weight: bold; }
 summary { cursor: pointer; }
 small, .hint, dt { color: #4a6057; }
 .hint { font-size: .9rem; }
-input, button { font: inherit; border-radius: .55rem; }
-input { display: block; width: 100%; margin-top: .35rem; padding: .55rem; border: 1px solid #aebfb4; background: #fafcfb; }
+input, select, button { font: inherit; border-radius: .55rem; }
+input, select { display: block; width: 100%; margin-top: .35rem; padding: .55rem; border: 1px solid #aebfb4; background: #fafcfb; }
 input[type=file] { min-height: 3.25rem; }
 button { margin-top: 1rem; border: 0; padding: .6rem 1.5rem; background: #14583e; color: white; cursor: pointer; font-weight: bold; }
 :focus-visible { outline: 3px solid #b66c20; outline-offset: 3px; }
@@ -28,7 +28,13 @@ button { margin-top: 1rem; border: 0; padding: .6rem 1.5rem; background: #14583e
 .alert { color: #802c22; background: #ffebe5; }
 .summary div { border: 1px solid #e0e9e3; border-radius: .6rem; padding: .65rem; }
 dd { margin: .1rem 0 0; font-weight: bold; }
-.filter { display: block; max-width: 20rem; margin-bottom: .85rem; }
+#order-filters { margin-bottom: .85rem; }
+.barcode-filter { display: block; max-width: 20rem; margin-bottom: .85rem; }
+.filter-rule, .filter-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-bottom: .65rem; }
+.filter-rule label { flex: 1 1 12rem; max-width: 20rem; }
+.filter-rule button, .filter-actions button { margin: 0; }
+.remove-filter, #clear-filters { background: #e6eee9; color: #172a29; }
+#filter-count { align-self: center; color: #4a6057; }
 [hidden] { display: none; }
 .scroll { overflow: auto; margin: .5rem 0; }
 table { border-collapse: collapse; width: 100%; font-size: .88rem; text-align: right; }
