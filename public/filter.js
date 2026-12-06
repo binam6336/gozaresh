@@ -1,16 +1,21 @@
 function initializeOrderFilters() {
     const filterPanel = document.querySelector('#order-filters');
     if (!filterPanel) return;
-    const rows = [...document.querySelectorAll('#order-rows [data-barcode]')];
+    const rows = document.querySelector('#order-rows');
     const barcode = document.querySelector('#barcode-filter');
     const rules = document.querySelector('#filter-rules');
     const template = document.querySelector('#filter-rule');
     const count = document.querySelector('#filter-count');
-    const choices = {
-        method: [...new Set(rows.map(row => row.dataset.method))].filter(Boolean).sort(),
-        status: [...new Set(rows.map(row => row.dataset.status))].filter(Boolean).sort(),
-    };
+    const navigation = document.querySelector('#report-pages');
+    const previous = document.querySelector('#report-previous');
+    const next = document.querySelector('#report-next');
+    const pageLabel = document.querySelector('#report-page');
+    const choices = JSON.parse(filterPanel.dataset.options);
+    const total = Number(filterPanel.dataset.total);
     const number = new Intl.NumberFormat('fa-IR');
+    let page = 1;
+    let timer;
+    let request;
 
     function asciiDigits(value) {
         return value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) - (digit >= '۰' ? 0x06f0 : 0x0660)));
@@ -24,46 +29,66 @@ function initializeOrderFilters() {
         return +year * 10000 + +month * 100 + +day;
     }
 
-    function applyFilters() {
-        const query = asciiDigits(barcode.value.trim());
-        const predicates = [];
-        let invalid = false;
+    function updateNavigation(matches, pageSize) {
+        const pages = Math.ceil(matches / pageSize);
+        navigation.hidden = pages < 2;
+        previous.disabled = page <= 1;
+        next.disabled = page >= pages;
+        pageLabel.textContent = `صفحهٔ ${number.format(page)} از ${number.format(pages)}`;
+        count.textContent = matches === 0
+            ? 'هیچ سفارشی مطابق فیلترها نیست.'
+            : `${number.format(matches)} از ${number.format(total)} سفارش`;
+    }
 
+    async function loadPage(target) {
+        const filters = [];
         for (const rule of rules.children) {
             const field = rule.querySelector('.filter-field').value;
             if (Object.hasOwn(choices, field)) {
                 const value = rule.querySelector('.filter-value').value;
-                if (value) predicates.push(row => row.dataset[field] === value);
+                if (value) filters.push({ field, value });
                 continue;
             }
 
             const input = rule.querySelector('.filter-date');
             const value = input.value.trim();
             const date = jalaliDateKey(value);
-            input.setCustomValidity(value && date === null ? 'تاریخ شمسی را مانند ۱۴۰۵/۰۲/۱۵ وارد کنید.' : '');
             input.toggleAttribute('aria-invalid', Boolean(value && date === null));
             if (!value) continue;
             if (date === null) {
-                invalid = true;
-                continue;
+                count.textContent = 'تاریخ شمسی را مانند ۱۴۰۵/۰۲/۱۵ وارد کنید.';
+                return;
             }
-            predicates.push(row => {
-                if (!row.dataset.date) return false;
-                const actual = Number(row.dataset.date);
-                if (field === 'before') return actual < date;
-                if (field === 'after') return actual > date;
-                return actual === date;
-            });
+            filters.push({ field, value: date });
         }
 
-        let visible = 0;
-        for (const row of rows) {
-            row.hidden = !asciiDigits(row.dataset.barcode).includes(query) || !predicates.every(matches => matches(row));
-            if (!row.hidden) visible++;
+        const controller = new AbortController();
+        request = controller;
+        try {
+            const response = await fetch('report.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ report: filterPanel.dataset.report, page: target, barcode: barcode.value.trim(), filters }),
+                signal: controller.signal,
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error);
+            if (request !== controller) return;
+            rows.innerHTML = data.html;
+            page = target;
+            updateNavigation(data.matches, data.pageSize);
+        } catch (error) {
+            if (request !== controller || error.name === 'AbortError') return;
+            count.textContent = error instanceof SyntaxError
+                ? 'دریافت صفحهٔ گزارش کامل نشد. دوباره تلاش کنید.'
+                : error.message;
         }
-        count.textContent = invalid
-            ? 'یک تاریخ نامعتبر است. تاریخ را مانند ۱۴۰۵/۰۲/۱۵ وارد کنید.'
-            : visible === 0 ? 'هیچ سفارشی مطابق فیلترها نیست.' : `${number.format(visible)} از ${number.format(rows.length)} سفارش`;
+    }
+
+    function applyFilters(target = 1) {
+        clearTimeout(timer);
+        request?.abort();
+        timer = setTimeout(() => loadPage(target), 180);
     }
 
     function addRule() {
@@ -88,8 +113,8 @@ function initializeOrderFilters() {
             applyFilters();
         });
         field.addEventListener('change', updateValueControl);
-        value.addEventListener('change', applyFilters);
-        date.addEventListener('input', applyFilters);
+        value.addEventListener('change', () => applyFilters());
+        date.addEventListener('input', () => applyFilters());
         rules.append(rule);
         updateValueControl();
         field.focus();
@@ -101,9 +126,11 @@ function initializeOrderFilters() {
         barcode.value = '';
         applyFilters();
     });
-    barcode.addEventListener('input', applyFilters);
+    barcode.addEventListener('input', () => applyFilters());
+    previous.addEventListener('click', () => applyFilters(page - 1));
+    next.addEventListener('click', () => applyFilters(page + 1));
     filterPanel.hidden = false;
-    applyFilters();
+    updateNavigation(total, 100);
 }
 
 initializeOrderFilters();

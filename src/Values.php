@@ -16,9 +16,14 @@ final class Values
         return trim(preg_replace('/\s+/u', ' ', $value) ?? '');
     }
 
+    public static function asciiDigits(string $value): string
+    {
+        return strtr($value, self::DIGITS);
+    }
+
     public static function jalaliDateKey(mixed $value): ?int
     {
-        $text = strtr(self::label($value), self::DIGITS);
+        $text = self::asciiDigits(self::label($value));
         if (!preg_match('/\A(1[34][0-9]{2})([-\/])([0-9]{1,2})\2([0-9]{1,2})(?=\s|T|$)/u', $text, $parts)) {
             return null;
         }

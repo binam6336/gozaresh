@@ -4,29 +4,20 @@ declare(strict_types=1);
 use Tapin\Reconciliation;
 use Tapin\Workbook;
 use Tapin\StagedUpload;
+use Tapin\ReportRows;
 
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header("Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
 
-function h(mixed $value): string
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-}
-
-function rial(?int $amount): string
-{
-    if ($amount === null) {
-        return '—';
-    }
-    $text = (string) $amount;
-    return preg_replace('/\B(?=(\d{3})+(?!\d))/', '٬', $text) . ' ریال';
-}
+require dirname(__DIR__) . '/views/format.php';
 
 $manualLabels = ['expense'=>'هزینه دستی', 'positive'=>'مثبت دستی', 'subscription'=>'حق اشتراک'];
 $manual = array_fill_keys(array_keys($manualLabels), '0');
 $error = null;
 $result = null;
+$report = null;
+$reportReady = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['batch'])) {
         ini_set('display_errors', '0');
@@ -80,7 +71,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $orders = $book->rows($ordersPath, true);
         $charges = $book->rows($chargesPath, false);
-        $result = (new Reconciliation())->calculate($orders, $charges, $manual);
+        $report = ReportRows::create();
+        register_shutdown_function(static function () use ($report, &$reportReady): void {
+            if (!$reportReady) {
+                $report->discard();
+            }
+        });
+        $result = (new Reconciliation())->calculate($orders, $charges, $manual, $report->append(...));
+        $filterOptions = $report->finish();
+        $reportReady = true;
     } catch (RuntimeException | InvalidArgumentException $exception) {
         $error = $exception->getMessage();
     } catch (Throwable $exception) {
@@ -146,21 +145,24 @@ header('Content-Type: text/html; charset=utf-8');
           <div><dt><?= h($label) ?></dt><dd><bdi><?= h(rial($amount)) ?></bdi></dd></div>
         <?php endforeach; ?>
       </dl>
-      <p class="hint"><?= h($result['count']) ?> سفارش، <?= count($result['details']) ?> بارکددار، <?= count($result['skipped']) ?> بدون بارکد، <?= h($result['chargeCount']) ?> ردیف شارژ</p>
+      <p class="hint"><?= h($result['count']) ?> سفارش، <?= $result['count'] - count($result['skipped']) ?> بارکددار، <?= count($result['skipped']) ?> بدون بارکد، <?= h($result['chargeCount']) ?> ردیف شارژ</p>
     </section>
 
     <?php foreach (['errors'=>'خطاهای داده', 'warnings'=>'هشدارهای محاسباتی'] as $key => $label): ?>
       <?php if ($result[$key] !== []): ?>
         <details class="panel" <?= $key === 'errors' ? 'open' : '' ?>>
           <summary><?= h($label) ?> (<?= count($result[$key]) ?>)</summary>
-          <ul><?php foreach ($result[$key] as $message): ?><li><?= h($message) ?></li><?php endforeach; ?></ul>
+          <ul><?php foreach (array_slice($result[$key], 0, ReportRows::PAGE_SIZE) as $message): ?><li><?= h($message) ?></li><?php endforeach; ?></ul>
+          <?php if (count($result[$key]) > ReportRows::PAGE_SIZE): ?><p>۱۰۰ مورد اول نمایش داده شده است.</p><?php endif; ?>
         </details>
       <?php endif; ?>
     <?php endforeach; ?>
 
     <section class="panel">
       <h2>ریز سفارش‌های بارکددار</h2>
-      <div id="order-filters" hidden>
+      <div id="order-filters" data-report="<?= h($report->token) ?>"
+           data-total="<?= h($result['count'] - count($result['skipped'])) ?>"
+           data-options="<?= h(json_encode($filterOptions, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) ?>" hidden>
         <label class="barcode-filter">جست‌وجوی بارکد<input type="search" dir="ltr" id="barcode-filter"></label>
         <div id="filter-rules"></div>
         <div class="filter-actions">
@@ -194,34 +196,14 @@ header('Content-Type: text/html; charset=utf-8');
             <?php endforeach; ?>
           </tr></thead>
           <tbody id="order-rows">
-          <?php foreach ($result['details'] as $order): ?>
-            <tr data-barcode="<?= h($order['barcode']) ?>"
-                data-method="<?= h(\Tapin\Values::label($order['method'])) ?>"
-                data-status="<?= h(\Tapin\Values::label($order['status'])) ?>"
-                data-date="<?= h(\Tapin\Values::jalaliDateKey($order['date'])) ?>">
-              <td><?= h($order['row']) ?></td><td dir="ltr"><?= h($order['barcode']) ?></td>
-              <td dir="ltr"><?= h($order['date']) ?></td><td><?= h($order['method']) ?></td><td><?= h($order['status']) ?></td>
-              <?php foreach (['T', 'S', 'tapin', 'goods', 'U', 'W', 'packaging'] as $key): ?>
-                <td><bdi><?= h(rial($order['metrics'][$key] ?? null)) ?></bdi></td>
-              <?php endforeach; ?>
-              <?php foreach (['debit','credit','net'] as $key): ?>
-                <td><bdi><?= h(rial($order['errors'] === [] ? $order[$key] : null)) ?></bdi></td>
-              <?php endforeach; ?>
-              <td class="events">
-                <?php if ($order['errors'] !== []): ?>
-                  <?= h(implode('، ', $order['errors'])) ?>
-                <?php elseif ($order['events'] === []): ?>
-                  <?= h($order['note'] ?? 'رویداد مالی ندارد.') ?>
-                <?php else: ?>
-                  <ul><?php foreach ($order['events'] as $event): ?>
-                    <li><?= h($event['reason']) ?> <bdi><?= h(rial($event['direction'] * $event['amount'])) ?></bdi></li>
-                  <?php endforeach; ?></ul>
-                <?php endif; ?>
-              </td>
-            </tr>
-          <?php endforeach; ?>
+          <?php $reportPage = $result['details']; require dirname(__DIR__) . '/views/order-rows.php'; ?>
           </tbody>
         </table>
+      </div>
+      <div id="report-pages" class="filter-actions" hidden>
+        <button type="button" id="report-previous">صفحهٔ قبل</button>
+        <span id="report-page" aria-live="polite"></span>
+        <button type="button" id="report-next">صفحهٔ بعد</button>
       </div>
     </section>
 
@@ -230,11 +212,12 @@ header('Content-Type: text/html; charset=utf-8');
       <?php if ($result['skipped'] !== []): ?>
         <div class="scroll"><table>
           <thead><tr><th>ردیف Excel</th><th>تاریخ</th><th>روش پرداخت</th><th>وضعیت</th></tr></thead>
-          <tbody><?php foreach ($result['skipped'] as $order): ?>
+          <tbody><?php foreach (array_slice($result['skipped'], 0, ReportRows::PAGE_SIZE) as $order): ?>
             <tr><td><?= h($order['row']) ?></td><td dir="ltr"><?= h($order['date']) ?></td>
               <td><?= h($order['method']) ?></td><td><?= h($order['status']) ?></td></tr>
           <?php endforeach; ?></tbody>
         </table></div>
+        <?php if (count($result['skipped']) > ReportRows::PAGE_SIZE): ?><p>۱۰۰ مورد اول نمایش داده شده است.</p><?php endif; ?>
       <?php endif; ?>
     </details>
   <?php endif; ?>

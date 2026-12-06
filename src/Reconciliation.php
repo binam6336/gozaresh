@@ -5,7 +5,7 @@ namespace Tapin;
 
 final class Reconciliation
 {
-    public function calculate(iterable $orders, iterable $charges, array $manual): array
+    public function calculate(iterable $orders, iterable $charges, array $manual, ?callable $saveDetail = null): array
     {
         $rules = new OrderRules();
         $details = $skipped = $warnings = $errors = [];
@@ -33,7 +33,13 @@ final class Reconciliation
             }
 
             $result = $rules->evaluate($order + $data);
-            $details[] = $order + $result;
+            $detail = $order + $result;
+            if ($saveDetail === null || count($details) < ReportRows::PAGE_SIZE) {
+                $details[] = $detail;
+            }
+            if ($saveDetail !== null) {
+                $saveDetail($detail);
+            }
             foreach ($result['errors'] as $message) {
                 $errors[] = "سفارش، ردیف {$row}: {$message}";
             }
