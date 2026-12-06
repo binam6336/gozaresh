@@ -170,6 +170,15 @@ foreach ([Xls::class, Xlsx::class] as $writer) {
         check('خواندن سفارش و حفظ بارکد', $writer, ['00123','00456',null],
             [$report['details'][0]['barcode'],$report['details'][1]['barcode'],$report['balance']]);
 
+        $tab->setCellValue('E1', 'تاریخ سفارش');
+        (new $writer($sheet))->save($file);
+        $rows = iterator_to_array($book->rows($file, true));
+        check('عنوان متفاوت ستون تاریخ', $writer, '1405-09-11', $rows[2]['E']);
+        $tab->setCellValue('T1', 'عنوان اشتباه');
+        (new $writer($sheet))->save($file);
+        check('عنوان اشتباه ستون مالی همراه با تاریخ', $writer, true,
+            throws(fn () => iterator_to_array($book->rows($file, true))));
+
         $sheet = new Spreadsheet();
         $sheet->getActiveSheet()->fromArray([['تاریخ', 'شماره فاکتور', 'نوع پرداخت', 'مبلغ'], [null,null,null,250]]);
         (new $writer($sheet))->save($file);

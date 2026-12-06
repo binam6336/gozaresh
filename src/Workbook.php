@@ -60,6 +60,9 @@ final class Workbook
         try {
             $sheet = $book->getSheet(0);
             foreach ($headers as $column => $labels) {
+                if ($orders && $column === 'E') {
+                    continue;
+                }
                 $header = Values::label($sheet->getCell($column . '1')->getValue());
                 if (!in_array($header, $labels, true)) {
                     throw new \RuntimeException("عنوان ستون {$column} در ردیف ۱ باید «{$labels[0]}» باشد.");
