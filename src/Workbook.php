@@ -65,7 +65,10 @@ final class Workbook
                 }
                 $header = Values::label($sheet->getCell($column . '1')->getValue());
                 if (!in_array($header, $labels, true)) {
-                    throw new \RuntimeException("عنوان ستون {$column} در ردیف ۱ باید «{$labels[0]}» باشد.");
+                    $report = $orders ? 'گزارش سفارشات' : 'گزارش شارژ پنل';
+                    $expected = implode('» یا «', $labels);
+                    $actual = $header === '' ? 'خالی' : "«{$header}»";
+                    throw new \RuntimeException("در {$report}، عنوان ستون {$column} در ردیف ۱ {$actual} است. عنوان مورد انتظار «{$expected}» است.");
                 }
             }
             if ($sheet->getHighestDataRow() < 2) {
