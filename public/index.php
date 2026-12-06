@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $autoload = dirname(__DIR__) . '/vendor/autoload.php';
         if (!is_file($autoload)) {
-            throw new RuntimeException('وابستگی‌های پروژه نصب نشده‌اند. دستور composer install را اجرا کنید.');
+            throw new RuntimeException('پوشهٔ وابستگی‌های پروژه موجود نیست. نسخهٔ کامل پروژه را از GitHub دریافت کنید.');
         }
         require $autoload;
         foreach ($manual as $key => $default) {
