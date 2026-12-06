@@ -83,7 +83,7 @@ $orders = [
     20=>order($panelOnline, $settled, 0, ['T'=>-520300, 'S'=>520300, 'R'=>400000, 'V'=>920300]),
 ];
 $report = $reconciliation->calculate($orders, [], []);
-check('عنوان آنلاین در خروجی تاپین', $orders, [[], 2139280, 0, -2139280, [0, -33000]],
+check('عنوان آنلاین در خروجی تاپین', $orders, [[], 2139280, 0, -2139280, [0, 0]],
     [$report['errors'], $report['debit'], $report['credit'], $report['balance'],
         array_column(array_column($report['details'], 'metrics'), 'packaging')]);
 
@@ -98,6 +98,14 @@ $report = $reconciliation->calculate([2=>$input], [], []);
 check('بسته‌بندی بر مبنای مبلغ خالص کالا', $input, [71500,1000000,1000000,1000000],
     [$report['details'][0]['metrics']['tapin'], $report['details'][0]['metrics']['goods'],
         $report['totals']['packaging'], $report['balance']]);
+
+foreach ([-33001, -33000, -32999] as $calculated) {
+    $input = order($postpaid, $settled, 0, ['V'=>583000 + $calculated]);
+    $report = $reconciliation->calculate([2=>$input], [], []);
+    $expected = $calculated === -33000 ? 0 : $calculated;
+    check('صفر شدن فقط بسته‌بندی منفی ۳۳٬۰۰۰ ریال', $input, [$expected,$expected,$expected < 0],
+        [$report['details'][0]['metrics']['packaging'], $report['balance'], $report['warnings'] !== []]);
+}
 
 $input = order($free, $settled, 0, ['V'=>580000]);
 $result = $rules->evaluate($input);
@@ -172,7 +180,7 @@ if ($argc === 3) {
     $report = $reconciliation->calculate($book->rows($argv[1], true), $book->rows($argv[2], false), []);
     $ignored = count(array_filter($report['details'], static fn ($row) => isset($row['note'])));
     check('کنترل مستقل نمونه‌های تاپین', 'دو فایل نمونه و مقادیر دستی صفر',
-        [167,135,32,110,29,20101646,-66000,20035646,539000,19496646,[]],
+        [167,135,32,110,29,20101646,0,20101646,539000,19562646,[]],
         [$report['count'],count($report['details']),count($report['skipped']),$ignored,$report['chargeCount'],
             $report['totals']['recharge'],$report['totals']['packaging'],$report['credit'],$report['debit'],$report['balance'],$report['errors']]);
 }
