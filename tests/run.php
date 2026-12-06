@@ -109,12 +109,17 @@ check('بسته‌بندی بر مبنای مبلغ خالص کالا', $input, 
         $report['totals']['packaging'], $report['balance']]);
 
 foreach ([-33001, -33000, -32999] as $calculated) {
-    $input = order($postpaid, $settled, 0, ['V'=>583000 + $calculated]);
+    $input = order($free, $settled, 0, ['V'=>583000 + $calculated]);
     $report = $reconciliation->calculate([2=>$input], [], []);
     $expected = $calculated === -33000 ? 0 : $calculated;
-    check('صفر شدن فقط بسته‌بندی منفی ۳۳٬۰۰۰ ریال', $input, [$expected,$expected,$expected < 0],
+    check('صفر شدن فقط بسته‌بندی منفی ۳۳٬۰۰۰ ریال', $input, [$expected,283000 + $expected,$expected < 0],
         [$report['details'][0]['metrics']['packaging'], $report['balance'], $report['warnings'] !== []]);
 }
+
+$input = order('پس‌کرایه', $settled, 0, ['V'=>580000]);
+$report = $reconciliation->calculate([2=>$input], [], []);
+check('بسته‌بندی منفی پس‌کرایه صفر می‌شود', $input, [0,0,[]],
+    [$report['details'][0]['metrics']['packaging'], $report['balance'], $report['warnings']]);
 
 $input = order($free, $settled, 0, ['V'=>580000]);
 $result = $rules->evaluate($input);

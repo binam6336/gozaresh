@@ -80,6 +80,9 @@ final class OrderRules
         }
         if (isset($metrics['V'], $metrics['goods'])) {
             $packaging = $metrics['V'] - $metrics['deducted'] - $metrics['goods'];
+            if ($method === 'پس کرایه') {
+                $packaging = max(0, $packaging);
+            }
             $metrics['packaging'] = $packaging === -33000 ? 0 : $packaging;
         }
         foreach (['tapin'=>'کارمزد تاپین', 'goods'=>'مبلغ کالا', 'packaging'=>'هزینه بسته‌بندی'] as $key => $label) {
