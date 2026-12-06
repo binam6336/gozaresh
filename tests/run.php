@@ -87,7 +87,9 @@ check('عنوان آنلاین در خروجی تاپین', $orders, [[], 213928
     [$report['errors'], $report['debit'], $report['credit'], $report['balance'],
         array_column(array_column($report['details'], 'metrics'), 'packaging')]);
 
-foreach (['تایید مدیر مالی', 'تأیید مدیر مالی', 'قبول شد', 'استان توزیع', 'توزیع شد', 'مراجعه اول', 'مراجعه دوم', 'نامه‌رسان'] as $status) {
+foreach (['تایید مدیر مالی', 'تأیید مدیر مالی', 'قبول شد', 'استان توزیع', 'توزیع شد', 'مراجعه اول', 'مراجعه دوم', 'نامه‌رسان',
+    'باجه معطل', 'عدم قبول ( مبدا)', 'عدم قبول (مبدا)', 'عدم قبول (مبدأ)',
+] as $status) {
     $input = order($free, $status);
     $report = $reconciliation->calculate([2=>$input], [], []);
     check('شناخت وضعیت بدون تسویه', $input, [[], -150000, ['deduction']],
