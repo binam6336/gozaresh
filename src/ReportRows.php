@@ -135,11 +135,7 @@ final class ReportRows
         $offset = ($page - 1) * self::PAGE_SIZE;
         $matches = 0;
         $rows = [];
-        foreach (self::all($token) as $row) {
-            if (($barcode !== '' && !str_contains(Values::asciiDigits($row['barcode']), $barcode))
-                || !self::matches($row, $filters)) {
-                continue;
-            }
+        foreach (self::filtered($token, $barcode, $filters) as $row) {
             if ($matches >= $offset && count($rows) < self::PAGE_SIZE) {
                 $rows[] = $row;
             }
@@ -147,6 +143,17 @@ final class ReportRows
         }
 
         return compact('rows', 'matches');
+    }
+
+    public static function filtered(string $token, string $barcode, array $filters): \Generator
+    {
+        $barcode = Values::asciiDigits(trim($barcode));
+        foreach (self::all($token) as $row) {
+            if (($barcode === '' || str_contains(Values::asciiDigits($row['barcode']), $barcode))
+                && self::matches($row, $filters)) {
+                yield $row;
+            }
+        }
     }
 
     public static function all(string $token): \Generator

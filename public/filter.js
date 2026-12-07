@@ -10,6 +10,8 @@ function initializeOrderFilters() {
     const previous = document.querySelector('#report-previous');
     const next = document.querySelector('#report-next');
     const pageLabel = document.querySelector('#report-page');
+    const exportForm = document.querySelector('#filtered-export');
+    const exportButton = exportForm.querySelector('button');
     const choices = JSON.parse(filterPanel.dataset.options);
     const total = Number(filterPanel.dataset.total);
     const number = new Intl.NumberFormat('fa-IR');
@@ -31,6 +33,7 @@ function initializeOrderFilters() {
 
     function updateNavigation(matches, pageSize) {
         const pages = Math.ceil(matches / pageSize);
+        exportButton.disabled = matches === 0;
         navigation.hidden = pages < 2;
         previous.disabled = page <= 1;
         next.disabled = page >= pages;
@@ -62,19 +65,22 @@ function initializeOrderFilters() {
             filters.push({ field, value: date });
         }
 
+        const query = barcode.value.trim();
         const controller = new AbortController();
         request = controller;
         try {
             const response = await fetch('report.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ report: filterPanel.dataset.report, page: target, barcode: barcode.value.trim(), filters }),
+                body: JSON.stringify({ report: filterPanel.dataset.report, page: target, barcode: query, filters }),
                 signal: controller.signal,
             });
             const data = await response.json();
             if (!response.ok) throw new Error(data.error);
             if (request !== controller) return;
             rows.innerHTML = data.html;
+            exportForm.elements.namedItem('barcode').value = query;
+            exportForm.elements.namedItem('filters').value = JSON.stringify(filters);
             page = target;
             updateNavigation(data.matches, data.pageSize);
         } catch (error) {
@@ -86,6 +92,7 @@ function initializeOrderFilters() {
     }
 
     function applyFilters(target = 1) {
+        exportButton.disabled = true;
         clearTimeout(timer);
         request?.abort();
         timer = setTimeout(() => loadPage(target), 180);
@@ -130,6 +137,7 @@ function initializeOrderFilters() {
     previous.addEventListener('click', () => applyFilters(page - 1));
     next.addEventListener('click', () => applyFilters(page + 1));
     filterPanel.hidden = false;
+    exportForm.hidden = false;
     updateNavigation(total, 100);
 }
 

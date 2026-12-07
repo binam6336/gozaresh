@@ -48,3 +48,16 @@ th { background: #eef4f0; }
 
 .report-download { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: .85rem; }
 .report-download button { margin: 0; }
+
+#filtered-export { text-align: end; }
+.table-download {
+  margin: 0;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid #aebfb4;
+  background: #e6eee9;
+  color: #172a29;
+}
+.table-download span { display: inline-block; line-height: 1; border-bottom: 1px solid currentColor; }
+.table-download:disabled { opacity: .5; cursor: default; }

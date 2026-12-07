@@ -25,6 +25,22 @@ try {
     if (($_POST['format'] ?? '') === 'summary') {
         ReportExcel::writeSummary(ReportRows::summary($token), $path);
         $filename = 'tapin-financial-summary.xlsx';
+    } elseif (($_POST['format'] ?? '') === 'filtered') {
+        $barcode = $_POST['barcode'] ?? '';
+        $encodedFilters = $_POST['filters'] ?? '';
+        if (!is_string($barcode) || !is_string($encodedFilters)) {
+            throw new RuntimeException('فیلترهای خروجی اکسل معتبر نیستند.');
+        }
+        try {
+            $filters = json_decode($encodedFilters, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new RuntimeException('فیلترهای خروجی اکسل معتبر نیستند.');
+        }
+        if (!is_array($filters)) {
+            throw new RuntimeException('فیلترهای خروجی اکسل معتبر نیستند.');
+        }
+        ReportExcel::write(ReportRows::filtered($token, $barcode, $filters), $path);
+        $filename = 'tapin-filtered-orders.xlsx';
     } else {
         ReportExcel::write(ReportRows::all($token), $path);
         $filename = 'tapin-order-details.xlsx';

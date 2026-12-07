@@ -2,7 +2,6 @@
 declare(strict_types=1);
 
 use Tapin\ReportRows;
-use Tapin\Values;
 use Tapin\Workbook;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -27,7 +26,7 @@ try {
         || !is_string($barcode) || !is_array($filters)) {
         throw new RuntimeException('درخواست فیلتر معتبر نیست.');
     }
-    $result = ReportRows::page($token, $page, Values::asciiDigits(trim($barcode)), $filters);
+    $result = ReportRows::page($token, $page, $barcode, $filters);
     $reportPage = $result['rows'];
     ob_start();
     require dirname(__DIR__) . '/views/order-rows.php';

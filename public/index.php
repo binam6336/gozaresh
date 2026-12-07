@@ -207,6 +207,14 @@ header('Content-Type: text/html; charset=utf-8');
           <button type="button" class="remove-filter">حذف شرط</button>
         </div>
       </template>
+      <form method="post" action="export.php" id="filtered-export" hidden>
+        <input type="hidden" name="report" value="<?= h($reportToken) ?>">
+        <input type="hidden" name="format" value="filtered">
+        <input type="hidden" name="barcode">
+        <input type="hidden" name="filters" value="[]">
+        <button type="submit" class="table-download" aria-label="دانلود اکسل نتیجهٔ فیلترها"
+                title="دانلود اکسل نتیجهٔ فیلترها"><span aria-hidden="true">↓</span></button>
+      </form>
       <div class="scroll" tabindex="0" aria-label="جدول ریز سفارش‌ها">
         <table>
           <thead><tr>
