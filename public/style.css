@@ -45,3 +45,6 @@ th { background: #eef4f0; }
 
 #upload-progress { display: block; width: min(100%, 28rem); }
 #upload-progress[hidden] { display: none; }
+
+.report-download { margin-bottom: .85rem; }
+.report-download button { margin: 0; }

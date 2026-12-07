@@ -170,6 +170,10 @@ header('Content-Type: text/html; charset=utf-8');
 
     <section class="panel">
       <h2>ریز سفارش‌های بارکددار</h2>
+      <form method="post" action="export.php" class="report-download">
+        <input type="hidden" name="report" value="<?= h($reportToken) ?>">
+        <button type="submit">دانلود ریز گزارش اکسل</button>
+      </form>
       <div id="order-filters" data-report="<?= h($reportToken) ?>"
            data-total="<?= h($result['count'] - $skippedCount) ?>"
            data-options="<?= h(json_encode($filterOptions, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)) ?>" hidden>

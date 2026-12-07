@@ -104,6 +104,25 @@ final class ReportRows
 
     public static function page(string $token, int $page, string $barcode, array $filters): array
     {
+        $offset = ($page - 1) * self::PAGE_SIZE;
+        $matches = 0;
+        $rows = [];
+        foreach (self::all($token) as $row) {
+            if (($barcode !== '' && !str_contains(Values::asciiDigits($row['barcode']), $barcode))
+                || !self::matches($row, $filters)) {
+                continue;
+            }
+            if ($matches >= $offset && count($rows) < self::PAGE_SIZE) {
+                $rows[] = $row;
+            }
+            $matches++;
+        }
+
+        return compact('rows', 'matches');
+    }
+
+    public static function all(string $token): \Generator
+    {
         $directory = self::directory($token);
         $input = @fopen($directory . '/rows', 'rb');
         if ($input === false) {
@@ -111,26 +130,16 @@ final class ReportRows
         }
         @touch($directory);
 
-        $offset = ($page - 1) * self::PAGE_SIZE;
-        $matches = 0;
-        $rows = [];
         try {
             while (($line = fgets($input)) !== false) {
-                $row = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
-                if (($barcode !== '' && !str_contains(Values::asciiDigits($row['barcode']), $barcode))
-                    || !self::matches($row, $filters)) {
-                    continue;
-                }
-                if ($matches >= $offset && count($rows) < self::PAGE_SIZE) {
-                    $rows[] = $row;
-                }
-                $matches++;
+                yield json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+            }
+            if (!feof($input)) {
+                throw new \RuntimeException('خواندن ریز گزارش کامل نشد.');
             }
         } finally {
             fclose($input);
         }
-
-        return compact('rows', 'matches');
     }
 
     private static function matches(array $row, array $filters): bool
