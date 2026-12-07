@@ -87,6 +87,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $reportReady = true;
             $reportToken = $report->token;
         }
+        if (isset($result['totals']['registeredPackaging'], $result['totals']['returnedDeduction'])) {
+            ReportRows::saveSummary($reportToken, $result['totals'], $result['balance'] !== null);
+        }
     } catch (RuntimeException | InvalidArgumentException $exception) {
         $error = $exception->getMessage();
     } catch (Throwable $exception) {
@@ -173,6 +176,9 @@ header('Content-Type: text/html; charset=utf-8');
       <form method="post" action="export.php" class="report-download">
         <input type="hidden" name="report" value="<?= h($reportToken) ?>">
         <button type="submit">دانلود ریز گزارش اکسل</button>
+        <?php if (isset($totals['registeredPackaging'], $totals['returnedDeduction'])): ?>
+          <button type="submit" name="format" value="summary">دانلود خلاصهٔ مالی اکسل</button>
+        <?php endif; ?>
       </form>
       <div id="order-filters" data-report="<?= h($reportToken) ?>"
            data-total="<?= h($result['count'] - $skippedCount) ?>"

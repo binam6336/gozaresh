@@ -18,7 +18,7 @@ final class ReportRows
             if (!$entry->isLink() && $entry->isDir()
                 && preg_match('/\A' . self::PREFIX . '[0-9a-f]{48}\z/', $entry->getFilename())
                 && $entry->getMTime() < time() - self::LIFETIME) {
-                foreach (['rows', 'state.json', 'state-next.json', 'lock'] as $name) {
+                foreach (['rows', 'state.json', 'state-next.json', 'lock', 'summary.json'] as $name) {
                     @unlink($entry->getPathname() . '/' . $name);
                 }
                 @rmdir($entry->getPathname());
@@ -99,7 +99,35 @@ final class ReportRows
         }
         $directory = self::directory($this->token);
         @unlink($directory . '/rows');
+        @unlink($directory . '/summary.json');
         @rmdir($directory);
+    }
+
+    public static function saveSummary(string $token, array $totals, bool $complete): void
+    {
+        $path = self::directory($token);
+        $json = json_encode(compact('totals', 'complete'), JSON_THROW_ON_ERROR);
+        if (@file_put_contents($path . '/summary.json', $json, LOCK_EX) !== strlen($json)) {
+            throw new \RuntimeException('ذخیرهٔ خلاصهٔ مالی ممکن نیست.');
+        }
+    }
+
+    public static function summary(string $token): array
+    {
+        $path = self::directory($token);
+        $file = @fopen($path . '/summary.json', 'rb');
+        if ($file === false) {
+            throw new \RuntimeException('خلاصهٔ مالی در دسترس نیست. گزارش را دوباره محاسبه کنید.');
+        }
+        try {
+            if (!flock($file, LOCK_SH) || ($json = stream_get_contents($file)) === false) {
+                throw new \RuntimeException('خواندن خلاصهٔ مالی ممکن نیست.');
+            }
+            @touch($path);
+            return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        } finally {
+            fclose($file);
+        }
     }
 
     public static function page(string $token, int $page, string $barcode, array $filters): array

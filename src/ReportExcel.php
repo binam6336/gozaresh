@@ -17,20 +17,43 @@ final class ReportExcel
 
     public static function write(iterable $orders, string $output): void
     {
+        self::writeWorkbook(self::detailRows($orders), self::HEADERS, 'ریز سفارش‌ها', 'R', $output);
+    }
+
+    public static function writeSummary(array $summary, string $output): void
+    {
+        $totals = $summary['totals'];
+        $rows = [
+            ['کل شارژ انجام‌شده', $totals['recharge']],
+            ['کل هزینهٔ بسته‌بندی ثبت‌شده', $totals['registeredPackaging']],
+            ['کل هزینهٔ بسته‌بندی تسویه‌شده', $totals['packaging']],
+            ['کل کسرشده بابت سفارش‌ها', Values::add($totals['deduction'], $totals['unused'])],
+            ['کسر برگشتی و پیش‌برگشتی پس‌کرایه یا پرداخت در محل', $totals['returnedDeduction']],
+            ['حق اشتراک', $totals['subscription']],
+        ];
+        if (!$summary['complete']) {
+            $rows[] = ['گزارش دارای خطای داده است. مبالغ بر اساس ردیف‌های قابل محاسبه‌اند.', null];
+        }
+        self::writeWorkbook($rows, ['شرح', 'مبلغ (ریال)'], 'خلاصه مالی', 'B', $output);
+    }
+
+    private static function writeWorkbook(
+        iterable $rows, array $headers, string $title, string $lastColumn, string $output,
+    ): void {
         $sheetFile = tempnam(sys_get_temp_dir(), 'tapin-export-');
         if ($sheetFile === false) {
             throw new \RuntimeException('فضای موقت خروجی اکسل در دسترس نیست.');
         }
 
         try {
-            self::writeSheet($orders, $sheetFile);
-            self::archive($sheetFile, $output);
+            self::writeSheet($rows, $headers, $lastColumn, $sheetFile);
+            self::archive($sheetFile, $output, $title);
         } finally {
             @unlink($sheetFile);
         }
     }
 
-    private static function writeSheet(iterable $orders, string $path): void
+    private static function writeSheet(iterable $rows, array $headers, string $lastColumn, string $path): void
     {
         $xml = new \XMLWriter();
         if (!$xml->openUri($path)) {
@@ -51,9 +74,35 @@ final class ReportExcel
         $xml->endElement();
         $xml->endElement();
 
+        if ($lastColumn === 'B') {
+            $xml->startElement('cols');
+            foreach ([1 => 68, 2 => 22] as $column => $width) {
+                $xml->startElement('col');
+                $xml->writeAttribute('min', (string) $column);
+                $xml->writeAttribute('max', (string) $column);
+                $xml->writeAttribute('width', (string) $width);
+                $xml->writeAttribute('customWidth', '1');
+                $xml->endElement();
+            }
+            $xml->endElement();
+        }
         $xml->startElement('sheetData');
         $row = 1;
-        self::writeRow($xml, $row, self::HEADERS);
+        self::writeRow($xml, $row, $headers);
+        foreach ($rows as $values) {
+            self::writeRow($xml, ++$row, $values);
+        }
+        $xml->endElement();
+        $xml->startElement('autoFilter');
+        $xml->writeAttribute('ref', 'A1:' . $lastColumn . $row);
+        $xml->endElement();
+        if (!$xml->endDocument() || $xml->flush() === -1) {
+            throw new \RuntimeException('نوشتن کاربرگ اکسل کامل نشد.');
+        }
+    }
+
+    private static function detailRows(iterable $orders): \Generator
+    {
         foreach ($orders as $order) {
             $values = [$order['row'], $order['barcode'], $order['date'], $order['method'], $order['status']];
             foreach (['T', 'S', 'tapin', 'goods', 'U', 'W', 'packaging'] as $key) {
@@ -68,14 +117,7 @@ final class ReportExcel
             $values[] = $events === [] ? ($order['note'] ?? '') : implode("\n", $events);
             $values[] = implode("\n", $errors);
             $values[] = implode("\n", $order['warnings']);
-            self::writeRow($xml, ++$row, $values);
-        }
-        $xml->endElement();
-        $xml->startElement('autoFilter');
-        $xml->writeAttribute('ref', 'A1:R' . $row);
-        $xml->endElement();
-        if (!$xml->endDocument() || $xml->flush() === -1) {
-            throw new \RuntimeException('نوشتن کاربرگ اکسل کامل نشد.');
+            yield $values;
         }
     }
 
@@ -107,7 +149,7 @@ final class ReportExcel
         }
     }
 
-    private static function archive(string $sheet, string $output): void
+    private static function archive(string $sheet, string $output, string $title): void
     {
         $zip = new \ZipArchive();
         if ($zip->open($output, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
@@ -125,7 +167,7 @@ final class ReportExcel
             '_rels/.rels' => '<Relationships xmlns="' . self::PACKAGE . '"><Relationship Id="rId1" Type="'
                 . self::REL . '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
             'xl/workbook.xml' => '<workbook xmlns="' . self::SHEET . '" xmlns:r="' . self::REL . '">'
-                . '<bookViews><workbookView/></bookViews><sheets><sheet name="ریز سفارش‌ها" sheetId="1" r:id="rId1"/></sheets></workbook>',
+                . '<bookViews><workbookView/></bookViews><sheets><sheet name="' . $title . '" sheetId="1" r:id="rId1"/></sheets></workbook>',
             'xl/_rels/workbook.xml.rels' => '<Relationships xmlns="' . self::PACKAGE . '"><Relationship Id="rId1" Type="'
                 . self::REL . '/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
         ];

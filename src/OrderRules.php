@@ -144,7 +144,12 @@ final class OrderRules
             }
         }
         unset($event);
-        return compact('metrics', 'warnings', 'errors', 'events', 'credit', 'debit') + ['net' => $credit - $debit];
+        $registeredPackaging = $errors === [] && !$unused && in_array($method, ['پس کرایه', 'ارسال رایگان', 'پرداخت در محل'], true)
+            ? ($metrics['packaging'] ?? 0)
+            : 0;
+        $returnedDeduction = $returned && in_array($method, ['پس کرایه', 'پرداخت در محل'], true) ? $debit : 0;
+        return compact('metrics', 'warnings', 'errors', 'events', 'credit', 'debit', 'registeredPackaging', 'returnedDeduction')
+            + ['net' => $credit - $debit];
     }
 
     private static function event(string $type, int $direction, int $amount, string $reason): array

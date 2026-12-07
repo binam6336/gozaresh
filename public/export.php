@@ -22,9 +22,15 @@ try {
     if ($path === false) {
         throw new RuntimeException('فضای موقت خروجی اکسل در دسترس نیست.');
     }
-    ReportExcel::write(ReportRows::all($token), $path);
+    if (($_POST['format'] ?? '') === 'summary') {
+        ReportExcel::writeSummary(ReportRows::summary($token), $path);
+        $filename = 'tapin-financial-summary.xlsx';
+    } else {
+        ReportExcel::write(ReportRows::all($token), $path);
+        $filename = 'tapin-order-details.xlsx';
+    }
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    header('Content-Disposition: attachment; filename="tapin-order-details.xlsx"');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
     header('Content-Length: ' . filesize($path));
     readfile($path);
 } catch (RuntimeException $exception) {
