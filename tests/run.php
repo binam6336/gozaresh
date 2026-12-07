@@ -96,6 +96,24 @@ foreach (['تایید مدیر مالی', 'تأیید مدیر مالی', 'قب�
         [$report['errors'], $report['balance'], array_column($report['details'][0]['events'], 'type')]);
 }
 
+$summaryOrders = [
+    2=>order($online, 'توزیع شد'),
+    3=>order($cod, 'تأیید مدیر مالی'),
+    4=>order($cod, $settled, 900),
+    5=>order($free, 'توزیع شد'),
+    6=>order($free, $settled),
+    7=>order($postpaid, 'تایید مدیر مالی'),
+    8=>order($cod, 'توزیع شد', 0, ['H'=>'']),
+];
+$summary = $reconciliation->calculate($summaryOrders, [2=>['D'=>1200000]], ['positive'=>'20000', 'expense'=>'35000']);
+$summaryAmounts = array_intersect_key($summary['totals'], array_flip([
+    'recharge', 'deduction', 'packaging', 'registeredPackaging', 'postalReceivable', 'settledCod', 'settledFree', 'expense', 'positive',
+]));
+check('خلاصه مالی به تفکیک و بستانکاری', [], [
+    'recharge'=>1200000, 'deduction'=>600000, 'packaging'=>94000, 'registeredPackaging'=>235000,
+    'postalReceivable'=>1154000, 'settledCod'=>430000, 'settledFree'=>433000, 'expense'=>35000, 'positive'=>20000,
+], $summaryAmounts);
+
 $rules = new OrderRules();
 foreach ([
     ['1404-12-29', 50000, 0],

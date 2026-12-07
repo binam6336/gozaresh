@@ -10,7 +10,7 @@ final class Reconciliation
         $rules = new OrderRules();
         $details = $skipped = $warnings = $errors = [];
         $count = $credit = $debit = $chargeCount = 0;
-        $totals = array_fill_keys(['recharge', 'deduction', 'unused', 'refund', 'goods', 'packaging', 'registeredPackaging', 'returnedDeduction', 'expense', 'positive', 'subscription'], 0);
+        $totals = array_fill_keys(['recharge', 'deduction', 'unused', 'refund', 'goods', 'packaging', 'registeredPackaging', 'postalReceivable', 'settledCod', 'settledFree', 'expense', 'positive', 'subscription'], 0);
 
         foreach (['expense', 'positive', 'subscription'] as $field) {
             $amount = Values::money($manual[$field] ?? '0');
@@ -50,8 +50,9 @@ final class Reconciliation
                 $type = $event['type'];
                 $totals[$type] = Values::add($totals[$type], $event['amount']);
             }
-            foreach (['registeredPackaging', 'returnedDeduction'] as $key) {
-                $totals[$key] = Values::add($totals[$key], $result[$key] ?? 0);
+            $totals['registeredPackaging'] = Values::add($totals['registeredPackaging'], $result['registeredPackaging'] ?? 0);
+            foreach ($result['financialSummary'] ?? [] as $key => $amount) {
+                $totals[$key] = Values::add($totals[$key], $amount);
             }
             $credit = Values::add($credit, $result['credit']);
             $debit = Values::add($debit, $result['debit']);

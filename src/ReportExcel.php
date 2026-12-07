@@ -23,18 +23,25 @@ final class ReportExcel
     public static function writeSummary(array $summary, string $output): void
     {
         $totals = $summary['totals'];
+        if (!isset($totals['postalReceivable'], $totals['settledCod'], $totals['settledFree'])) {
+            throw new \RuntimeException('برای دریافت خلاصهٔ جدید، گزارش را دوباره محاسبه کنید.');
+        }
         $rows = [
             ['کل شارژ انجام‌شده', $totals['recharge']],
+            ['شارژ واریزی نقدی', $totals['positive']],
+            ['سایر هزینه‌ها', $totals['expense']],
+            ['کل هزینهٔ کسرشده بابت بارکدها', Values::add($totals['deduction'], $totals['unused'])],
             ['کل هزینهٔ بسته‌بندی ثبت‌شده', $totals['registeredPackaging']],
-            ['کل هزینهٔ بسته‌بندی تسویه‌شده', $totals['packaging']],
-            ['کل کسرشده بابت سفارش‌ها', Values::add($totals['deduction'], $totals['unused'])],
-            ['کسر برگشتی و پیش‌برگشتی پس‌کرایه یا پرداخت در محل', $totals['returnedDeduction']],
-            ['حق اشتراک', $totals['subscription']],
+            ['هزینهٔ بسته‌بندی تسویه‌شده', $totals['packaging']],
+            ['کل بستانکاری از پست', $totals['postalReceivable']],
+            ['کل مبلغ تسویه‌شده COD', $totals['settledCod']],
+            ['کل مبلغ تسویه‌شده ارسال رایگان', $totals['settledFree']],
+            ['کل مبلغ تسویه‌شده', Values::add($totals['settledCod'], $totals['settledFree'])],
         ];
         if (!$summary['complete']) {
             $rows[] = ['گزارش دارای خطای داده است. مبالغ بر اساس ردیف‌های قابل محاسبه‌اند.', null];
         }
-        self::writeWorkbook($rows, ['شرح', 'مبلغ (ریال)'], 'خلاصه مالی', 'B', $output);
+        self::writeWorkbook($rows, ['شرح', 'مبلغ به ریال'], 'خلاصه مالی', 'B', $output);
     }
 
     private static function writeWorkbook(

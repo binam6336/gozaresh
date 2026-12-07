@@ -102,6 +102,7 @@ final class OrderRules
             }
         }
 
+        $financialSummary = [];
         if ($errors === []) {
             if ($unused) {
                 $events[] = self::event('unused', -1, self::UNUSED_FEE, 'کسر ثابت وضعیت استفاده نشده');
@@ -119,8 +120,9 @@ final class OrderRules
                 if ($settled && $zeroPrepayment) {
                     $events[] = self::event('refund', 1, $metrics['deducted'], 'برگشت کسر اولیه هنگام تسویه');
                 }
+                $goods = $cod || $free ? $metrics['goods'] - ($cod ? $metrics['U'] : 0) : 0;
                 if ($settled && ($cod || $free)) {
-                    $goods = $metrics['goods'] - ($cod ? $metrics['U'] : 0);
+                    $financialSummary[$cod ? 'settledCod' : 'settledFree'] = $goods;
                     $events[] = self::event('goods', 1, $goods, $cod
                         ? 'تسویهٔ کالا پس از کسر کارمزد و تخفیف'
                         : 'تسویهٔ کالا پس از کسر کارمزد');
@@ -130,6 +132,10 @@ final class OrderRules
                 }
                 if ($settled && $method !== 'آنلاین') {
                     $events[] = self::event('packaging', 1, $metrics['packaging'], 'تسویهٔ بسته‌بندی در روش غیرآنلاین');
+                }
+                if ($method !== 'آنلاین' && in_array($status, ['توزیع شد', 'تایید مدیر مالی'], true)) {
+                    $financialSummary['postalReceivable'] = $goods + $metrics['packaging']
+                        + ($zeroPrepayment ? $metrics['deducted'] : 0);
                 }
             }
         }
@@ -147,8 +153,7 @@ final class OrderRules
         $registeredPackaging = $errors === [] && !$unused && in_array($method, ['پس کرایه', 'ارسال رایگان', 'پرداخت در محل'], true)
             ? ($metrics['packaging'] ?? 0)
             : 0;
-        $returnedDeduction = $returned && in_array($method, ['پس کرایه', 'پرداخت در محل'], true) ? $debit : 0;
-        return compact('metrics', 'warnings', 'errors', 'events', 'credit', 'debit', 'registeredPackaging', 'returnedDeduction')
+        return compact('metrics', 'warnings', 'errors', 'events', 'credit', 'debit', 'registeredPackaging', 'financialSummary')
             + ['net' => $credit - $debit];
     }
 

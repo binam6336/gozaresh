@@ -41,6 +41,10 @@ final class ProcessingJob
                 return self::progress($state);
             }
 
+            if (!isset($state['result']['totals']['postalReceivable'])) {
+                throw new \RuntimeException('قواعد گزارش به‌روزرسانی شده‌اند. لطفاً گزارش‌ها را دوباره آپلود کنید.');
+            }
+
             $sourcePath = StagedUpload::claim($token, retain: true);
             $book = new Workbook();
             switch ($state['stage']) {
